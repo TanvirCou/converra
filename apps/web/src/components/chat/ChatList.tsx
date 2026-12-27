@@ -1,0 +1,1234 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  Archive,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Inbox,
+  Smartphone,
+  Tags,
+  UserPlus,
+  X,
+} from "lucide-react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type WheelEvent,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import {
+  catalogEntryForAccount,
+  channelDisplayName,
+} from "@/components/connections/channel-catalog";
+import { useTeamMemberIdentities } from "@/hooks/useTeam";
+import { cn } from "@/lib/utils";
+import { useWorkspace } from "../../contexts/workspace-context";
+import { useArchiveContact } from "../../hooks/contact/useContactDetails";
+import { type Tag, useTags } from "../../hooks/contact/useContactTags";
+import { useDebounce } from "../../hooks/ui";
+import { useChannelAccounts } from "../../hooks/useChannelAccounts";
+import { useChannelConversations } from "../../hooks/useChannelConversations";
+import {
+  type AssignmentFilter,
+  type ConversationStatusFilter,
+  useChats,
+} from "../../hooks/useChats";
+import { usePrefetchContact } from "../../hooks/usePrefetch";
+import { useWhatsAppConnections } from "../../hooks/useWhatsAppConnections";
+import { mergeInboxChats } from "../../lib/api/transformers";
+import { workspacePath } from "../../lib/workspace-routes";
+import type { Chat, ChatListProps } from "../../types/chat";
+
+import { BrandMark } from "../brand/BrandMark";
+import { AddContactDialog } from "../contacts/AddContactDialog";
+import { TagSearchInput } from "../tags/TagSearchInput";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
+import { ChatContextMenu } from "./ChatContextMenu";
+import { ChatListItem, ChatListItemSkeleton } from "./ChatListItem";
+import { ChatListSearch } from "./ChatListSearch";
+import { getConnectionLabel } from "./ConnectionIdentity";
+import {
+  CHANNEL_FILTER_PREFIX,
+  CONVERSATION_STATUS_OPTIONS,
+  chatMatchesInboxFilter,
+  dedupeInboxAccounts,
+  readChatListFilters,
+  writeChatListFilters,
+} from "./chat-list-filters";
+import { chatMatchesSearch } from "./chat-search";
+import { resolveInboxConnectionState } from "./inbox-connection-state";
+
+// Fixed height for chat list items for virtualization
+const CHAT_ITEM_HEIGHT = 76;
+const MAX_TAG_FILTERS = 50;
+
+const EMPTY_TAG_IDS: readonly string[] = [];
+
+/**
+ * Main chat list sidebar component
+ * Displays searchable list of chats with last message preview
+ */
+export const ChatList = memo(function ChatList({
+  selectedChatId,
+  onChatSelect,
+  className = "",
+}: ChatListProps) {
+  const { t } = useTranslation();
+  const { activeWorkspace, can } = useWorkspace();
+
+  const [searchQuery, setSearchQuery] = useState("");
+  // Restored once on mount so a refresh lands back on the view the user left.
+  const [restoredFilters] = useState(readChatListFilters);
+  const [assignmentFilter, setAssignmentFilter] = useState<AssignmentFilter>(
+    restoredFilters.assignment,
+  );
+  const [conversationStatusFilter, setConversationStatusFilter] =
+    useState<ConversationStatusFilter>(restoredFilters.status);
+  const [isAddContactOpen, setIsAddContactOpen] = useState(false);
+  const [isArchivedView, setIsArchivedView] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    chat: Chat;
+  } | null>(null);
+  const archiveContactMutation = useArchiveContact();
+  const [accountFilter, setAccountFilter] = useState("all");
+  const [selectedTags, setSelectedTags] = useState<Tag[]>([]);
+  const selectedTagIds = useMemo(
+    () =>
+      selectedTags.length === 0
+        ? EMPTY_TAG_IDS
+        : selectedTags.map((tag) => tag.id),
+    [selectedTags],
+  );
+  const [tagSearch, setTagSearch] = useState("");
+  const debouncedTagSearch = useDebounce(tagSearch.trim(), 250);
+  const { data: tagResults = [], isFetching: isFetchingTags } = useTags({
+    search: debouncedTagSearch || undefined,
+    limit: 100,
+  });
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const {
+    connections,
+    isLoading: areConnectionsLoading,
+    isError: areConnectionsUnavailable,
+  } = useWhatsAppConnections();
+  const {
+    data: channelAccounts = [],
+    isLoading: areChannelAccountsLoading,
+    isError: areChannelAccountsUnavailable,
+  } = useChannelAccounts();
+
+  useEffect(() => {
+    if (
+      accountFilter !== "all" &&
+      !accountFilter.startsWith(CHANNEL_FILTER_PREFIX) &&
+      !connections.some((connection) => connection.id === accountFilter) &&
+      !channelAccounts.some((account) => account.id === accountFilter)
+    ) {
+      setAccountFilter("all");
+    }
+  }, [accountFilter, channelAccounts, connections]);
+
+  useEffect(() => {
+    writeChatListFilters({
+      status: conversationStatusFilter,
+      assignment: assignmentFilter,
+    });
+  }, [conversationStatusFilter, assignmentFilter]);
+
+  const {
+    data: chats,
+    isLoading,
+    isError,
+    error,
+  } = useChats(
+    searchQuery,
+    true,
+    assignmentFilter,
+    accountFilter !== "all" &&
+      connections.some((connection) => connection.id === accountFilter)
+      ? accountFilter
+      : undefined,
+    conversationStatusFilter,
+    selectedTagIds,
+    isArchivedView,
+  );
+  // The channel list has to narrow by the same tags as the contact list, or a
+  // selected tag filters only the WhatsApp side of the merged inbox.
+  const { data: channelConversations = [] } = useChannelConversations(
+    100,
+    selectedTagIds,
+    isArchivedView,
+  );
+
+  // When not in archived view, fetch archived chats count for the folder row badge
+  const { data: archivedChats = [] } = useChats(
+    "",
+    true,
+    "all",
+    undefined,
+    "all",
+    EMPTY_TAG_IDS,
+    true,
+  );
+  const { data: archivedChannelConversations = [] } = useChannelConversations(
+    100,
+    EMPTY_TAG_IDS,
+    true,
+  );
+
+  const { data: memberIdentities = [] } = useTeamMemberIdentities(
+    activeWorkspace?.id ?? null,
+  );
+  const memberMap = useMemo(
+    () => new Map(memberIdentities.map((m) => [m.userId, m])),
+    [memberIdentities],
+  );
+  const archivedCount = useMemo(
+    () => mergeInboxChats(archivedChats, archivedChannelConversations).length,
+    [archivedChats, archivedChannelConversations],
+  );
+
+  const handleSearchChange = useCallback((value: string) => {
+    setSearchQuery(value);
+  }, []);
+
+  const handleSearchClear = useCallback(() => {
+    setSearchQuery("");
+  }, []);
+
+  const handleContextMenu = useCallback((e: React.MouseEvent, chat: Chat) => {
+    e.preventDefault();
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      chat,
+    });
+  }, []);
+
+  const handleCloseContextMenu = useCallback(() => {
+    setContextMenu(null);
+  }, []);
+
+  const handleToggleArchive = useCallback(
+    (chat: Chat) => {
+      setContextMenu(null);
+      const contactId = chat.contact.id;
+      const conversationId =
+        chat.contact.conversationId ??
+        (chat.contact.channel ? chat.id : undefined);
+      if (!contactId && !conversationId) return;
+      archiveContactMutation.mutate({
+        contactId: contactId || undefined,
+        conversationId: conversationId || undefined,
+        isArchived: !chat.isArchived,
+      });
+    },
+    [archiveContactMutation],
+  );
+
+  const handleChatClick = useCallback(
+    (chatId: string) => {
+      onChatSelect(chatId);
+    },
+    [onChatSelect],
+  );
+
+  const toggleTagFilter = useCallback((tag: Tag) => {
+    setSelectedTags((current) =>
+      current.some((selected) => selected.id === tag.id)
+        ? current.filter((selected) => selected.id !== tag.id)
+        : current.length < MAX_TAG_FILTERS
+          ? [...current, tag]
+          : current,
+    );
+  }, []);
+
+  const clearTagFilters = useCallback(() => setSelectedTags([]), []);
+
+  const handleFilterWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
+    const filterList = event.currentTarget;
+    if (filterList.scrollWidth <= filterList.clientWidth) return;
+    if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+
+    filterList.scrollLeft += event.deltaY;
+  }, []);
+
+  // Prefetch contact data on hover for faster navigation
+  const prefetchContact = usePrefetchContact();
+
+  /**
+   * Everything that routes conversations into this inbox, on any channel.
+   *
+   * The scope selector used to list WhatsApp connections only, and only
+   * appeared past one of them - so a workspace with one WhatsApp number and
+   * one Telegram bot saw no selector at all, despite having two inboxes to
+   * choose between.
+   */
+  const inboxAccounts = useMemo(() => {
+    // The spine mirrors each WhatsApp connection into a channel account under
+    // the same id, so the two sources overlap and must be reconciled before
+    // they are listed together.
+    const scoped = dedupeInboxAccounts(connections, channelAccounts);
+    return [
+      ...scoped.connections.map((connection) => ({
+        id: connection.id,
+        kind: "whatsapp" as const,
+        label: getConnectionLabel(connection),
+        offline: connection.status !== "connected",
+        entry: catalogEntryForAccount("whatsapp", "whatsapp_linked_device"),
+      })),
+      ...scoped.channelAccounts.map((account) => {
+        const entry = catalogEntryForAccount(account.channel, account.provider);
+        return {
+          id: account.id,
+          kind: "channel" as const,
+          label: account.displayName?.trim() || entry?.name || account.channel,
+          offline: account.status !== "connected",
+          entry,
+        };
+      }),
+    ];
+  }, [channelAccounts, connections]);
+
+  /**
+   * The Page or bot a non-WhatsApp thread arrived on. WhatsApp rows already
+   * say their number elsewhere, and a merged customer spans several accounts,
+   * so neither gets a label.
+   */
+  const accountLabelFor = useCallback(
+    (chat: Chat): string | null => {
+      const channel = chat.contact.channel;
+      if (!channel || channel === "whatsapp" || (chat.chatCount ?? 1) > 1) {
+        return null;
+      }
+      const accountId = chat.accountIds?.[0];
+      if (!accountId) return null;
+      return (
+        channelAccounts
+          .find((account) => account.id === accountId)
+          ?.displayName?.trim() || null
+      );
+    },
+    [channelAccounts],
+  );
+
+  /**
+   * One entry per network when the inbox spans more than one, so "every
+   * Messenger Page" or "every WhatsApp number" is a single pick rather than
+   * one account at a time.
+   */
+  const inboxChannels = useMemo(() => {
+    const seen = new Map<string, (typeof inboxAccounts)[number]["entry"]>();
+    for (const account of inboxAccounts) {
+      const channel =
+        account.kind === "whatsapp" ? "whatsapp" : account.entry?.channel;
+      if (channel && !seen.has(channel)) seen.set(channel, account.entry);
+    }
+    return seen.size > 1 ? [...seen.entries()] : [];
+  }, [inboxAccounts]);
+
+  // Filter archived chats for main view vs archived view
+  const visibleChats = useMemo(() => {
+    return mergeInboxChats(chats ?? [], channelConversations).filter((chat) => {
+      if (isArchivedView) {
+        if (!chat.isArchived) return false;
+      } else {
+        if (chat.isArchived) return false;
+      }
+      // Contacts already arrived filtered by the API; this also narrows the
+      // channel conversations merged in beside them, which the API never
+      // searched. See chat-search.ts for why the display name alone is not
+      // enough for a phone-number search.
+      if (!chatMatchesSearch(chat, searchQuery)) {
+        return false;
+      }
+      if (assignmentFilter === "unread" && chat.unreadCount <= 0) return false;
+      if (!chatMatchesInboxFilter(chat, accountFilter, channelConversations)) {
+        return false;
+      }
+      if (
+        conversationStatusFilter !== "all" &&
+        chat.conversationStatus !== conversationStatusFilter
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    accountFilter,
+    assignmentFilter,
+    channelConversations,
+    chats,
+    conversationStatusFilter,
+    isArchivedView,
+    searchQuery,
+  ]);
+  const connectionState = resolveInboxConnectionState({
+    connections,
+    channelAccounts,
+    isLoading: areConnectionsLoading || areChannelAccountsLoading,
+    isError: areConnectionsUnavailable || areChannelAccountsUnavailable,
+  });
+  const isFirstRun =
+    connectionState === "no-connections" && visibleChats.length === 0;
+
+  // Memoize getItemKey to prevent unnecessary re-renders
+  const getItemKey = useCallback(
+    (index: number) => visibleChats[index]?.id || index.toString(),
+    [visibleChats],
+  );
+
+  // Virtualizer for chat list
+  const virtualizer = useVirtualizer({
+    count: visibleChats.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => CHAT_ITEM_HEIGHT,
+    overscan: 5,
+    getItemKey,
+  });
+
+  return (
+    <div
+      className={`flex flex-col h-full bg-white dark:bg-dark-secondary border-r border-gray-200 dark:border-dark-border ${className}`}
+      role="navigation"
+      aria-label={t("chat.chatListAria", "Chat list")}
+    >
+      {/* Archived View Header */}
+      {isArchivedView && (
+        <div className="flex items-center gap-3 border-b border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-dark-border dark:bg-dark-secondary">
+          <button
+            type="button"
+            onClick={() => setIsArchivedView(false)}
+            className="rounded-full p-1.5 text-gray-500 transition-colors hover:bg-gray-200 dark:text-dark-text-secondary dark:hover:bg-dark-tertiary"
+            aria-label={t("chat.backToChats", "Back to chats")}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="flex items-center gap-2">
+            <Archive className="h-4 w-4 text-brand-700 dark:text-brand-300" />
+            <span className="text-sm font-semibold text-gray-900 dark:text-dark-text-primary">
+              {t("chat.archived", "Archived")}
+            </span>
+          </div>
+          <span className="ml-auto text-xs text-gray-400 tabular-nums">
+            {visibleChats.length}
+          </span>
+        </div>
+      )}
+
+      {/* Search */}
+      <div
+        className={
+          isFirstRun
+            ? "hidden"
+            : "border-b border-gray-200 bg-white px-3 py-2 dark:border-dark-border dark:bg-dark-secondary"
+        }
+      >
+        <ChatListSearch
+          value={searchQuery}
+          onChange={handleSearchChange}
+          onClear={handleSearchClear}
+        />
+      </div>
+
+      {/* Account scope makes the destination number explicit in multi-account inboxes. */}
+      {inboxAccounts.length > 1 && !isArchivedView && (
+        <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2 dark:border-dark-border dark:bg-dark-secondary">
+          <Inbox
+            className="h-4 w-4 shrink-0 text-gray-400 dark:text-dark-text-tertiary"
+            aria-hidden="true"
+          />
+          <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-dark-text-secondary">
+            {t("chat.inbox", "Inbox")}
+          </span>
+          <Select value={accountFilter} onValueChange={setAccountFilter}>
+            <SelectTrigger
+              className="ml-auto h-8 min-w-0 max-w-[190px] text-xs"
+              aria-label={t("chat.filterByAccount", "Filter by account")}
+            >
+              <SelectValue
+                placeholder={t("chat.allAccounts", "All accounts")}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" hideIndicator>
+                <span className="flex items-center gap-2">
+                  <BrandMark className="size-4 shrink-0 rounded-[0.25rem] object-contain" />
+                  {t("chat.allAccounts", "All accounts")}
+                </span>
+              </SelectItem>
+              {inboxChannels.map(([channel, entry]) => (
+                <SelectItem
+                  key={`channel-${channel}`}
+                  value={`${CHANNEL_FILTER_PREFIX}${channel}`}
+                  hideIndicator
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    {entry ? (
+                      <span
+                        className={cn(
+                          "grid size-4 shrink-0 place-items-center rounded-[0.25rem]",
+                          entry.tileClassName,
+                        )}
+                      >
+                        <entry.Mark className="size-3" />
+                      </span>
+                    ) : null}
+                    <span className="truncate font-medium">
+                      {t("chat.allOfChannel", {
+                        defaultValue: "All {{channel}}",
+                        channel:
+                          channel === "whatsapp"
+                            ? "WhatsApp"
+                            : channelDisplayName(channel),
+                      })}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+              {inboxAccounts.map((account) => (
+                <SelectItem key={account.id} value={account.id} hideIndicator>
+                  <span className="flex min-w-0 items-center gap-2">
+                    {account.entry ? (
+                      <span
+                        className={cn(
+                          "grid size-4 shrink-0 place-items-center rounded-[0.25rem]",
+                          account.entry.tileClassName,
+                        )}
+                      >
+                        <account.entry.Mark className="size-3" />
+                      </span>
+                    ) : null}
+                    <span className="truncate">
+                      {account.label}
+                      {account.offline
+                        ? ` · ${t("chat.offline", "Offline").toLowerCase()}`
+                        : ""}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {/* Conversation lifecycle filters - All leads and is where a first-time
+          user starts, then the lifecycle narrows through Open/Pending/Resolved
+          (see chat-list-filters.ts). Resolved chats stay browsable. */}
+      <div
+        className={
+          isFirstRun || isArchivedView
+            ? "hidden"
+            : "flex items-center border-b border-gray-200 bg-gray-50 dark:border-dark-border dark:bg-dark-secondary"
+        }
+      >
+        <div
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1.5 [scrollbar-width:thin]"
+          aria-label={t("chat.statusFilters", "Conversation status filters")}
+          onWheel={handleFilterWheel}
+        >
+          {CONVERSATION_STATUS_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => setConversationStatusFilter(option.value)}
+              aria-pressed={conversationStatusFilter === option.value}
+              className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                conversationStatusFilter === option.value
+                  ? "brand-fill text-white"
+                  : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-border dark:bg-dark-tertiary dark:text-dark-text-secondary dark:hover:bg-dark-border"
+              }`}
+            >
+              {t(option.labelKey, option.label)}
+            </button>
+          ))}
+        </div>
+
+        <Popover onOpenChange={(open) => !open && setTagSearch("")}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className={`mr-1 inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 ${
+                selectedTags.length > 0
+                  ? "border-brand-700/40 bg-brand-700/10 text-brand-700 dark:text-brand-300 hover:bg-brand-700/15 dark:bg-brand-700/15"
+                  : "border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-border dark:bg-dark-tertiary dark:text-dark-text-secondary"
+              }`}
+              aria-label={
+                selectedTags.length > 0
+                  ? t("chat.filterByTagSelected", {
+                      defaultValue:
+                        "Filter conversations by tag, {{count}} selected",
+                      count: selectedTags.length,
+                    })
+                  : t("chat.filterByTag", "Filter conversations by tag")
+              }
+            >
+              <Tags className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t("chat.filter", "Filter")}</span>
+              {selectedTags.length > 0 && (
+                <span className="grid min-w-4 place-items-center rounded-full brand-fill px-1 text-[10px] leading-4 text-white tabular-nums">
+                  {selectedTags.length}
+                </span>
+              )}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            sideOffset={8}
+            className="w-[min(21rem,calc(100vw-1rem))] overflow-hidden rounded-xl border-gray-200 p-0 shadow-[0_18px_50px_-12px_rgba(15,23,42,0.28)] dark:border-dark-border"
+          >
+            <div className="flex items-center gap-2.5 px-3 pt-3 pb-2.5">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-700/10 text-brand-700 dark:text-brand-300 dark:bg-brand-700/15">
+                <Tags className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-gray-900 dark:text-dark-text-primary">
+                  {t("chat.filterByTagsTitle", "Filter by tags")}
+                </p>
+                <p className="text-[11px] text-gray-500 dark:text-dark-text-secondary">
+                  {t(
+                    "chat.filterByTagsHint",
+                    "Show chats matching any selected tag",
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="px-3 pb-3">
+              <TagSearchInput
+                value={tagSearch}
+                onChange={setTagSearch}
+                autoFocus
+              />
+            </div>
+
+            {selectedTags.length > 0 && (
+              <div className="border-y border-brand-700/15 bg-brand-700/[0.06] px-3 py-2.5 dark:bg-brand-700/10">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-gray-500 dark:text-dark-text-secondary">
+                    {t("chat.selectedCount", {
+                      defaultValue: "Selected · {{count}}",
+                      count: selectedTags.length,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearTagFilters}
+                    className="rounded px-1 py-0.5 text-[11px] font-medium text-brand-700 dark:text-brand-300 hover:bg-brand-700/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                  >
+                    {t("chat.clearAll", "Clear all")}
+                  </button>
+                </div>
+                <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
+                  {selectedTags.map((tag) => (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      onClick={() => toggleTagFilter(tag)}
+                      className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-gray-200 bg-white py-1 pl-2 pr-1.5 text-xs text-gray-700 shadow-sm transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 dark:border-dark-border dark:bg-dark-elevated dark:text-dark-text-primary dark:hover:border-red-900/60 dark:hover:bg-red-950/30 dark:hover:text-red-300"
+                      aria-label={`Remove ${tag.name} tag filter`}
+                    >
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-gray-300"
+                        style={
+                          tag.color ? { backgroundColor: tag.color } : undefined
+                        }
+                        aria-hidden="true"
+                      />
+                      <span className="max-w-44 truncate">{tag.name}</span>
+                      <X
+                        className="h-3 w-3 shrink-0 text-gray-400 group-hover:text-current"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div
+              className="max-h-64 overflow-y-auto p-1.5"
+              role="group"
+              aria-label={t("chat.availableTags", "Available tags")}
+            >
+              {isFetchingTags && tagResults.length === 0 ? (
+                <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-gray-500 dark:text-dark-text-secondary">
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-gray-200 border-t-brand-700 dark:border-dark-border dark:border-t-brand-700" />
+                  {t("chat.searchingTags", "Searching tags…")}
+                </div>
+              ) : tagResults.length === 0 ? (
+                <div className="px-4 py-8 text-center">
+                  <Tags className="mx-auto mb-2 h-5 w-5 text-gray-300 dark:text-dark-text-tertiary" />
+                  <p className="text-xs font-medium text-gray-600 dark:text-dark-text-primary">
+                    {debouncedTagSearch
+                      ? t("chat.noMatchingTags", "No matching tags")
+                      : t("chat.noTagsYet", "No tags yet")}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-gray-400 dark:text-dark-text-secondary">
+                    {debouncedTagSearch
+                      ? t("chat.tryAnotherTagSearch", {
+                          defaultValue: "Try another search for “{{query}}”",
+                          query: debouncedTagSearch,
+                        })
+                      : t(
+                          "chat.createTagHint",
+                          "Create a tag from a contact profile",
+                        )}
+                  </p>
+                </div>
+              ) : (
+                tagResults.map((tag) => {
+                  const selected = selectedTags.some(
+                    (selectedTag) => selectedTag.id === tag.id,
+                  );
+                  const disabled =
+                    !selected && selectedTags.length >= MAX_TAG_FILTERS;
+                  return (
+                    <button
+                      key={tag.id}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={selected}
+                      disabled={disabled}
+                      onClick={() => toggleTagFilter(tag)}
+                      title={
+                        disabled
+                          ? `You can select up to ${MAX_TAG_FILTERS} tags`
+                          : undefined
+                      }
+                      className={`mb-0.5 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm transition-colors last:mb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500/40 disabled:cursor-not-allowed disabled:opacity-45 ${
+                        selected
+                          ? "bg-brand-700/[0.08] text-gray-900 dark:bg-brand-700/10 dark:text-dark-text-primary"
+                          : "text-gray-700 hover:bg-gray-50 dark:text-dark-text-primary dark:hover:bg-dark-tertiary"
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full bg-gray-300 ring-2 ring-white dark:ring-dark-elevated"
+                        style={
+                          tag.color ? { backgroundColor: tag.color } : undefined
+                        }
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate font-medium">
+                        {tag.name}
+                      </span>
+                      <span
+                        className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border transition-colors ${
+                          selected
+                            ? "border-brand-700 brand-fill text-white"
+                            : "border-gray-200 bg-white text-transparent dark:border-dark-border dark:bg-dark-tertiary"
+                        }`}
+                        aria-hidden="true"
+                      >
+                        <Check className="h-3 w-3" />
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
+
+      {/* Assignment filters remain horizontally reachable at narrow widths. */}
+      <div
+        className={
+          isFirstRun || isArchivedView
+            ? "hidden"
+            : "flex items-center border-b border-gray-200 bg-gray-50 dark:border-dark-border dark:bg-dark-secondary"
+        }
+      >
+        <div
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain px-2 py-1.5 [scrollbar-width:thin]"
+          aria-label={t("chat.conversationFilters", "Conversation filters")}
+          onWheel={handleFilterWheel}
+        >
+          <button
+            type="button"
+            onClick={() => setAssignmentFilter("all")}
+            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              assignmentFilter === "all"
+                ? "brand-fill text-white"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-border dark:bg-dark-tertiary dark:text-dark-text-secondary dark:hover:bg-dark-border"
+            }`}
+          >
+            {t("chat.all", "All")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAssignmentFilter("unread")}
+            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              assignmentFilter === "unread"
+                ? "brand-fill text-white"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-border dark:bg-dark-tertiary dark:text-dark-text-secondary dark:hover:bg-dark-border"
+            }`}
+          >
+            {t("chat.unread", "Unread")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAssignmentFilter("assignedToMe")}
+            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              assignmentFilter === "assignedToMe"
+                ? "brand-fill text-white"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-border dark:bg-dark-tertiary dark:text-dark-text-secondary dark:hover:bg-dark-border"
+            }`}
+          >
+            {t("chat.assignedToMe", "Assigned to Me")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAssignmentFilter("unassigned")}
+            className={`flex-shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              assignmentFilter === "unassigned"
+                ? "brand-fill text-white"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100 dark:border-dark-border dark:bg-dark-tertiary dark:text-dark-text-secondary dark:hover:bg-dark-border"
+            }`}
+          >
+            {t("chat.unassigned", "Unassigned")}
+          </button>
+        </div>
+
+        {/* Keep the primary action visible while the filters scroll. */}
+        {connectionState !== "no-connections" && (
+          <div className="mr-1 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setIsArchivedView(true)}
+              className="flex-shrink-0 rounded-full p-1.5 text-gray-500 transition-colors hover:bg-brand-700/10 hover:text-brand-700 dark:text-dark-text-secondary dark:hover:bg-brand-700/20"
+              aria-label={t("chat.viewArchivedChats", "View archived chats")}
+              title={t("chat.archived", "Archived")}
+            >
+              <Archive className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAddContactOpen(true)}
+              className="flex-shrink-0 rounded-full p-1.5 text-brand-700 dark:text-brand-300 transition-colors hover:bg-brand-700/10 dark:hover:bg-brand-700/20"
+              aria-label={t("contacts.addNew", "Add new contact")}
+              data-testid="add-contact-button"
+            >
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Add Contact Dialog */}
+      <AddContactDialog
+        open={isAddContactOpen}
+        onOpenChange={setIsAddContactOpen}
+      />
+
+      {/* Archived folder row */}
+      {!isArchivedView &&
+        !isFirstRun &&
+        archivedCount > 0 &&
+        !searchQuery &&
+        selectedTags.length === 0 && (
+          <button
+            type="button"
+            onClick={() => setIsArchivedView(true)}
+            className="flex w-full items-center gap-3 border-b border-gray-100 bg-white px-3 py-2.5 text-left transition-colors hover:bg-gray-50 dark:border-dark-border/50 dark:bg-dark-secondary dark:hover:bg-dark-tertiary/50"
+            aria-label={t("chat.viewArchivedChats", "View archived chats")}
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gray-100 text-brand-700 dark:text-brand-300 dark:bg-dark-tertiary">
+              <Archive className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-gray-900 dark:text-dark-text-primary">
+                {t("chat.archived", "Archived")}
+              </p>
+            </div>
+            <span className="rounded-full bg-brand-700/10 px-2 py-0.5 text-xs font-semibold text-brand-700 dark:text-brand-300 dark:bg-brand-700/20 tabular-nums">
+              {archivedCount}
+            </span>
+          </button>
+        )}
+
+      {/* Chat List */}
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto"
+        role="listbox"
+        aria-label={t("chat.conversations", "Conversations")}
+        aria-live="polite"
+        aria-busy={isLoading || connectionState === "loading"}
+      >
+        {/* Loading State */}
+        {!isError &&
+          visibleChats.length === 0 &&
+          (isLoading || connectionState === "loading") && (
+            <div className="divide-y divide-gray-100 dark:divide-dark-border">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <ChatListItemSkeleton key={index} />
+              ))}
+            </div>
+          )}
+
+        {/* Error State */}
+        {isError && (
+          <div className="flex flex-col items-center justify-center h-full px-4 py-8 text-center">
+            <svg
+              className="w-12 h-12 text-red-400 mb-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+              />
+            </svg>
+            <p className="text-gray-600 dark:text-dark-text-primary font-medium">
+              {t("chat.loadFailed", "Failed to load chats")}
+            </p>
+            <p className="text-sm text-gray-500 dark:text-dark-text-secondary mt-1">
+              {error?.message ||
+                t("errors.tryAgainLater", "Please try again later")}
+            </p>
+          </div>
+        )}
+
+        {/* Empty State - Archived View */}
+        {isArchivedView &&
+          !isLoading &&
+          !isError &&
+          visibleChats.length === 0 && (
+            <div className="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
+              <Archive className="mb-4 h-12 w-12 text-gray-400 dark:text-dark-text-tertiary" />
+              <p className="font-medium text-gray-600 dark:text-dark-text-primary">
+                {searchQuery
+                  ? t(
+                      "chat.noMatchingArchivedChats",
+                      "No matching archived chats",
+                    )
+                  : t("chat.noArchivedChats", "No archived chats")}
+              </p>
+              <p className="mt-1 text-sm text-gray-500 dark:text-dark-text-secondary">
+                {searchQuery
+                  ? t("chat.noResultsFor", {
+                      defaultValue: 'No results for "{{query}}"',
+                      query: searchQuery,
+                    })
+                  : t(
+                      "chat.noArchivedChatsHint",
+                      "Archived chats will appear here",
+                    )}
+              </p>
+            </div>
+          )}
+
+        {/* Empty State - No Search Results */}
+        {!isArchivedView &&
+          !isLoading &&
+          !isError &&
+          visibleChats.length === 0 &&
+          searchQuery && (
+            <div className="flex flex-col items-center justify-center h-full px-4 py-8 text-center">
+              <svg
+                className="w-12 h-12 text-gray-400 dark:text-dark-text-tertiary mb-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                />
+              </svg>
+              <p className="text-gray-600 dark:text-dark-text-primary font-medium">
+                {t("chat.noChats", "No chats found")}
+              </p>
+              <p className="text-sm text-gray-500 dark:text-dark-text-secondary mt-1">
+                {t("chat.noResultsFor", {
+                  defaultValue: 'No results for "{{query}}"',
+                  query: searchQuery,
+                })}
+              </p>
+            </div>
+          )}
+
+        {/* Empty State - No conversations match the selected tags */}
+        {!isArchivedView &&
+          !isLoading &&
+          !isError &&
+          visibleChats.length === 0 &&
+          !searchQuery &&
+          selectedTags.length > 0 && (
+            <div className="flex h-full flex-col items-center justify-center px-4 py-8 text-center">
+              <Tags className="mb-4 h-11 w-11 text-gray-300 dark:text-dark-text-tertiary" />
+              <p className="font-medium text-gray-600 dark:text-dark-text-primary">
+                {t(
+                  "chat.noTaggedConversations",
+                  "No tagged conversations found",
+                )}
+              </p>
+              <p className="mt-1 text-sm text-gray-500 dark:text-dark-text-secondary">
+                {t(
+                  "chat.noTaggedConversationsHint",
+                  "Try removing a tag filter or changing the inbox filters",
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={clearTagFilters}
+                className="mt-3 text-sm font-medium text-brand-700 dark:text-brand-300 hover:underline"
+              >
+                {t("chat.clearTagFilters", "Clear tag filters")}
+              </button>
+            </div>
+          )}
+
+        {/* First-run state - no provider account has been linked yet. This is
+            also the primary mobile onboarding surface, where the main pane is
+            not visible until a conversation is selected. */}
+        {!isLoading &&
+          !isError &&
+          !isArchivedView &&
+          isFirstRun &&
+          !searchQuery &&
+          selectedTags.length === 0 && (
+            <div className="flex h-full flex-col px-5 py-7 text-left sm:px-6">
+              <div className="flex items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#e5f2ef] text-brand-700 ring-1 ring-[#cfe8e2] dark:bg-brand-600/10 dark:text-brand-300 dark:ring-white/[0.07]">
+                  <Smartphone
+                    className="size-5"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </span>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700 dark:text-brand-300">
+                    {t("chat.sidebarSetupLabel", "Inbox setup")}
+                  </p>
+                  <p className="mt-0.5 text-xs font-medium text-[#728581] dark:text-dark-text-tertiary">
+                    {t("chat.oneStepRemaining", "One step remaining")}
+                  </p>
+                </div>
+              </div>
+
+              <h2 className="mt-7 text-xl font-semibold leading-tight tracking-[-0.025em] text-[#243e38] dark:text-dark-text-primary">
+                {t("chat.sidebarSetupTitle", "Your inbox is almost ready")}
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-[#6a7c78] dark:text-dark-text-secondary">
+                {can("can_manage_connections")
+                  ? t(
+                      "chat.connectChannelsSidebarHint",
+                      "Connect WhatsApp or Telegram and conversations will begin appearing here automatically.",
+                    )
+                  : t(
+                      "chat.askAdminToConnectChannelShort",
+                      "Ask a workspace owner or admin to connect a channel.",
+                    )}
+              </p>
+
+              <div className="mt-7 rounded-2xl border border-[#d6ebe6] bg-[#f8fbfa] p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+                <div className="flex items-start gap-3">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full brand-fill text-xs font-bold text-white shadow-sm">
+                    1
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#304d46] dark:text-[#cbe6e0]">
+                      {t(
+                        "chat.sidebarConnectChannelStep",
+                        "Connect your first channel",
+                      )}
+                    </p>
+                    <p className="mt-1 text-xs leading-5 text-[#778c87] dark:text-dark-text-tertiary">
+                      {t(
+                        "chat.sidebarConnectChannelStepHint",
+                        "Choose WhatsApp or Telegram to start",
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <div className="ml-3.5 h-5 border-l border-dashed border-[#bfd2ce] dark:border-white/15" />
+                <div className="flex items-center gap-3 opacity-55">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-full border border-[#cfdcd9] bg-white text-xs font-semibold text-[#7b8e8a] dark:border-white/10 dark:bg-white/[0.04] dark:text-[#91a7a2]">
+                    2
+                  </span>
+                  <p className="text-xs font-medium text-[#60736f] dark:text-[#9db2ad]">
+                    {t(
+                      "chat.sidebarReadyStep",
+                      "Chats and groups sync automatically",
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              {can("can_manage_connections") && activeWorkspace && (
+                <Link
+                  to={workspacePath(
+                    activeWorkspace.id,
+                    "settings",
+                    "connections",
+                  )}
+                  className="mt-6 inline-flex h-11 items-center justify-center gap-2 rounded-xl brand-fill px-4 text-sm font-semibold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-dark-secondary md:hidden"
+                >
+                  {t("chat.connectChannels", "Connect channels")}
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              )}
+
+              <p className="mt-auto hidden border-t border-[#deefeb] pt-5 text-xs leading-5 text-[#849692] dark:border-white/[0.07] dark:text-dark-text-tertiary md:block">
+                {t(
+                  "chat.sidebarContinueHint",
+                  "Continue setup in the main panel. It usually takes about a minute.",
+                )}
+              </p>
+            </div>
+          )}
+
+        {/* Empty State - No Unread Chats */}
+        {!isLoading &&
+          !isError &&
+          !isArchivedView &&
+          !isFirstRun &&
+          connectionState !== "loading" &&
+          visibleChats.length === 0 &&
+          !searchQuery &&
+          selectedTags.length === 0 &&
+          assignmentFilter === "unread" && (
+            <div className="flex flex-col items-center justify-center h-full px-4 py-8 text-center">
+              <svg
+                className="w-12 h-12 text-brand-600 dark:text-brand-300 mb-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M5 13l4 4L19 7"
+                />
+              </svg>
+              <p className="text-gray-600 dark:text-dark-text-primary font-medium">
+                {t("chat.allCaughtUp", "All caught up!")}
+              </p>
+              <p className="text-sm text-gray-500 dark:text-dark-text-secondary mt-1">
+                {t("chat.noUnreadMessages", "You have no unread messages")}
+              </p>
+            </div>
+          )}
+
+        {/* Empty State - No Chats */}
+        {!isLoading &&
+          !isError &&
+          !isArchivedView &&
+          !isFirstRun &&
+          connectionState !== "loading" &&
+          visibleChats.length === 0 &&
+          !searchQuery &&
+          selectedTags.length === 0 &&
+          assignmentFilter !== "unread" && (
+            <div className="flex flex-col items-center justify-center h-full px-4 py-8 text-center">
+              <svg
+                className="w-12 h-12 text-gray-400 dark:text-dark-text-tertiary mb-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+                />
+              </svg>
+              <p className="text-gray-600 dark:text-dark-text-primary font-medium">
+                {t("chat.noConversationsYet", "No conversations yet")}
+              </p>
+              <p className="text-sm text-gray-500 dark:text-dark-text-secondary mt-1">
+                {t(
+                  "chat.startNewChatHint",
+                  "Start a new chat to begin messaging",
+                )}
+              </p>
+            </div>
+          )}
+
+        {/* Virtualized Chat List Items */}
+        {!isLoading && !isError && visibleChats.length > 0 && (
+          <div
+            style={{
+              height: `${virtualizer.getTotalSize()}px`,
+              width: "100%",
+              position: "relative",
+            }}
+          >
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const chat = visibleChats[virtualRow.index];
+              return (
+                <div
+                  key={virtualRow.key}
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: "100%",
+                    height: `${virtualRow.size}px`,
+                    transform: `translateY(${virtualRow.start}px)`,
+                  }}
+                >
+                  <ChatListItem
+                    chat={chat}
+                    accountLabel={accountLabelFor(chat)}
+                    assignedUser={
+                      chat.assignedTo
+                        ? memberMap.get(chat.assignedTo)
+                        : undefined
+                    }
+                    isSelected={
+                      chat.id === selectedChatId ||
+                      chat.contact.id === selectedChatId ||
+                      chat.contact.conversationId === selectedChatId
+                    }
+                    onClick={() =>
+                      handleChatClick(chat.contact.conversationId ?? chat.id)
+                    }
+                    onContextMenu={(e) => handleContextMenu(e, chat)}
+                    onPrefetch={prefetchContact}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {contextMenu && (
+        <ChatContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={handleCloseContextMenu}
+          isArchived={contextMenu.chat.isArchived}
+          onToggleArchive={() => handleToggleArchive(contextMenu.chat)}
+        />
+      )}
+    </div>
+  );
+});
+
+export default ChatList;

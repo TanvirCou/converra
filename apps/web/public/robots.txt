@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /w/
+Disallow: /admin
+Disallow: /workspaces
+Disallow: /invite/
+Disallow: /reset-password
+Disallow: /verify-email

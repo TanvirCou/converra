@@ -1,0 +1,538 @@
+@import "tailwindcss";
+
+/**
+ * Brand colors
+ *
+ * Every screen takes its color from the `brand` scale below, built on #469d89
+ * (brand-500). To change the theme, change this scale; the logo, app icons and
+ * email template hold their own copies.
+ *
+ * - brand-500: accents, charts, borders. White text on it is only 3.3:1.
+ * - brand-600 and darker: safe under white text, and as text on white (4.5:1+).
+ * - `brand-fill`: main buttons and selected items.
+ * - `brand-canvas`: page background. `brand-surface`: tinted cards.
+ * - `brand-chrome`: navigation.
+ *
+ * Neutrals (slate, gray, dark-*) carry a little of the same hue. Red and amber stay
+ * for errors and warnings; channel logos keep their own colors.
+ */
+
+/* Enable class-based dark mode for Tailwind v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand-50: #f1f9f6;
+  --color-brand-100: #dff1ec;
+  --color-brand-200: #bfe2d8;
+  --color-brand-300: #94cebf;
+  --color-brand-400: #68b6a2;
+  --color-brand-500: #469d89;
+  --color-brand-600: #367f6d;
+  --color-brand-700: #2d6c5d;
+  --color-brand-800: #25584c;
+  --color-brand-900: #1c443b;
+  --color-brand-950: #11302a;
+
+  --color-ring: var(--color-brand-500);
+
+  /* Second accent, for the one thing on a screen that needs to stand out. */
+  --color-marigold-300: #f6cf83;
+  --color-marigold-400: #eeb347;
+  --color-marigold-700: #8a5a0b;
+
+  /* The public site and sign-in pages. Anek is drawn for Bangla and Latin. */
+  --font-site: "Anek Latin Variable", "Anek Bangla Variable", ui-sans-serif,
+    system-ui, sans-serif;
+
+  --color-slate-50: #f8fcfb;
+  --color-slate-100: #f1f9f7;
+  --color-slate-200: #e2f0ed;
+  --color-slate-300: #cbe1dc;
+  --color-slate-400: #94b8b0;
+  --color-slate-500: #56746d;
+  --color-slate-600: #476961;
+  --color-slate-700: #33554d;
+  --color-slate-800: #1e3b34;
+  --color-slate-900: #112823;
+  --color-gray-50: #f8fcfb;
+  --color-gray-100: #f1f9f7;
+  --color-gray-200: #e2f0ed;
+  --color-gray-300: #cbe1dc;
+  --color-gray-400: #94b8b0;
+  --color-gray-500: #56746d;
+  --color-gray-600: #476961;
+  --color-gray-700: #33554d;
+  --color-gray-800: #1e3b34;
+  --color-gray-900: #112823;
+  --color-slate-950: #0a1613;
+
+  /* Dark mode surfaces and text */
+  --color-dark-primary: #11211d;
+  --color-dark-secondary: #1f332e;
+  --color-dark-elevated: #20332f;
+  --color-dark-tertiary: #2a423c;
+  --color-dark-border: #2f433e;
+  --color-dark-text-primary: #e6f2ef;
+  --color-dark-text-secondary: #86a09a;
+  --color-dark-text-tertiary: #66817b;
+}
+
+/* Main buttons and selected items: white text stays at 4.5:1 or more. */
+@utility brand-fill {
+  background-color: var(--color-brand-600);
+  background-image: linear-gradient(
+    135deg,
+    var(--color-brand-600),
+    var(--color-brand-700)
+  );
+
+  &:is(button, a):hover:not(:disabled) {
+    background-image: linear-gradient(
+      135deg,
+      var(--color-brand-700),
+      var(--color-brand-800)
+    );
+  }
+}
+
+/* Page background behind cards: soft light for the glass to pick up. */
+@utility brand-canvas {
+  background-color: var(--color-brand-50);
+  background-image:
+    radial-gradient(
+      60rem 36rem at 88% -8%,
+      color-mix(in srgb, var(--color-brand-300) 55%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      48rem 34rem at -6% 38%,
+      color-mix(in srgb, var(--color-brand-200) 70%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      52rem 32rem at 70% 112%,
+      color-mix(in srgb, #f3dca6 45%, transparent),
+      transparent 70%
+    );
+
+  &:where(.dark, .dark *) {
+    background-color: var(--color-dark-primary);
+    background-image:
+      radial-gradient(
+        60rem 36rem at 88% -8%,
+        color-mix(in srgb, var(--color-brand-600) 38%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        48rem 34rem at -6% 45%,
+        color-mix(in srgb, var(--color-brand-800) 55%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        46rem 28rem at 72% 112%,
+        color-mix(in srgb, #7a5a1e 24%, transparent),
+        transparent 70%
+      );
+  }
+}
+
+/**
+ * Glass
+ *
+ * - `glass`: a floating pane that blurs what is behind it. Use it over content
+ *   that moves or has detail: headers, menus, dialogs, the site's scenes.
+ * - `glass-card`: the same look without the blur, for cards on `brand-canvas`.
+ *   The canvas is already smooth, and dozens of blurred cards scroll badly.
+ * - `glass-field`: inputs on either of them.
+ */
+@utility glass {
+  background-color: rgb(255 255 255 / 0.62);
+  border: 1px solid rgb(255 255 255 / 0.75);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.85),
+    0 18px 50px -22px rgb(25 72 61 / 0.38);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+
+  &:where(.dark, .dark *) {
+    background-color: rgb(28 50 44 / 0.62);
+    border-color: rgb(190 230 219 / 0.14);
+    box-shadow:
+      inset 0 1px 0 rgb(214 243 234 / 0.1),
+      0 22px 60px -24px rgb(0 0 0 / 0.75);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: white;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+
+    &:where(.dark, .dark *) {
+      background-color: var(--color-dark-elevated);
+    }
+  }
+}
+
+@utility glass-card {
+  background-color: rgb(255 255 255 / 0.72);
+  border-color: rgb(255 255 255 / 0.9);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 0 0 1px rgb(45 108 93 / 0.07),
+    0 10px 28px -18px rgb(25 72 61 / 0.35);
+
+  &:where(.dark, .dark *) {
+    background-color: rgb(42 68 61 / 0.5);
+    border-color: rgb(190 230 219 / 0.13);
+    box-shadow:
+      inset 0 1px 0 rgb(214 243 234 / 0.07),
+      0 14px 34px -22px rgb(0 0 0 / 0.7);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: white;
+
+    &:where(.dark, .dark *) {
+      background-color: var(--color-dark-elevated);
+    }
+  }
+}
+
+@utility glass-field {
+  background-color: rgb(255 255 255 / 0.8);
+  border: 1px solid rgb(45 108 93 / 0.28);
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+
+  &:focus,
+  &:focus-within {
+    outline: none;
+    border-color: var(--color-brand-600);
+    box-shadow: 0 0 0 3px rgb(70 157 137 / 0.28);
+  }
+
+  &:where(.dark, .dark *) {
+    background-color: rgb(12 26 22 / 0.5);
+    border-color: rgb(190 230 219 / 0.24);
+  }
+}
+
+/* Cards that carry the pastel tint. */
+@utility brand-surface {
+  background-color: white;
+  background-image: linear-gradient(
+    135deg,
+    white 0%,
+    var(--color-brand-50) 55%,
+    var(--color-brand-100) 100%
+  );
+
+  &:where(.dark, .dark *) {
+    background-color: var(--color-dark-elevated);
+    background-image: linear-gradient(
+      135deg,
+      var(--color-dark-elevated),
+      color-mix(in srgb, var(--color-brand-800) 45%, var(--color-dark-elevated))
+    );
+  }
+}
+
+/* Navigation. */
+@utility brand-chrome {
+  background-color: var(--color-brand-700);
+  background-image: linear-gradient(
+    175deg,
+    var(--color-brand-600) 0%,
+    var(--color-brand-700) 45%,
+    var(--color-brand-800) 100%
+  );
+
+  &:where(.dark, .dark *) {
+    background-color: var(--color-brand-950);
+    background-image: linear-gradient(
+      175deg,
+      var(--color-brand-900),
+      var(--color-brand-950)
+    );
+  }
+}
+
+@layer base {
+  * {
+    border-color: theme("colors.gray.200");
+  }
+
+  .dark * {
+    border-color: theme("colors.dark-border");
+  }
+
+  body {
+    color: theme("colors.gray.900");
+    background-color: theme("colors.gray.100");
+  }
+
+  /* Native checkboxes and radio buttons */
+  :root {
+    accent-color: var(--color-brand-500);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  .dark body {
+    color: theme("colors.dark-text-primary");
+    background-color: theme("colors.dark-primary");
+  }
+
+  /* Enable smooth scrolling on touch devices */
+  html {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent pull-to-refresh on mobile */
+  body {
+    overscroll-behavior-y: contain;
+  }
+
+  /* Dark mode scrollbar styling */
+  .dark ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .dark ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    background-color: theme("colors.dark-tertiary");
+    border-radius: 3px;
+  }
+
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background-color: theme("colors.dark-text-tertiary");
+  }
+
+  /* Firefox scrollbar for dark mode */
+  .dark * {
+    scrollbar-color: theme("colors.dark-tertiary") transparent;
+    scrollbar-width: thin;
+  }
+}
+
+/* Safe area utilities for mobile devices with notches/home indicators */
+@layer utilities {
+  /* Safe area insets */
+  .safe-area-inset {
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .safe-area-left {
+    padding-left: env(safe-area-inset-left);
+  }
+
+  .safe-area-right {
+    padding-right: env(safe-area-inset-right);
+  }
+
+  /*
+   * Top inset for the conversation header, once the workspace header above it
+   * is withdrawn (see conversation-chrome.ts).
+   *
+   * Height and padding live in one rule because they have to move together:
+   * `box-sizing: border-box` is global and the viewport opts into
+   * `viewport-fit=cover`, so an `h-14` bar with `padding-top:
+   * env(safe-area-inset-top)` keeps its 56px box and spends most of it on the
+   * notch. The inset is added to the bar height instead.
+   */
+  .conversation-header-inset {
+    padding-top: env(safe-area-inset-top);
+    height: calc(3.5rem + env(safe-area-inset-top));
+    min-height: calc(3.5rem + env(safe-area-inset-top));
+  }
+
+  @media (min-width: 48rem) {
+    .conversation-header-inset {
+      height: calc(3.75rem + env(safe-area-inset-top));
+      min-height: calc(3.75rem + env(safe-area-inset-top));
+    }
+  }
+
+  /*
+   * Bottom inset for the conversation column's last row (composer, lifecycle
+   * gate, assignment gate).
+   *
+   * `max()`, never a sum. Both insets describe the same strip of screen: the
+   * home indicator sits in the bottom 34px, and an open keyboard already
+   * covers that strip. Adding them shifts the composer a further 34px above a
+   * keyboard that is not there, which on iOS - where `env(safe-area-inset-
+   * bottom)` stays non-zero while VisualViewport reports the overlap - is the
+   * normal case rather than an edge case. Whichever is larger is the amount of
+   * screen actually unusable.
+   *
+   * Hand-written rather than an arbitrary Tailwind value so the nested
+   * `max(var(), env())` cannot be lost to class extraction; see
+   * conversation-chrome.ts for why that failure mode is taken seriously here.
+   */
+  .conversation-bottom-inset {
+    padding-bottom: max(
+      env(safe-area-inset-bottom),
+      var(--wa-keyboard-inset, 0px)
+    );
+  }
+
+  /* Touch manipulation for better touch response */
+  .touch-manipulation {
+    touch-action: manipulation;
+  }
+
+  /* Prevent text selection on touch interactions */
+  .select-none-touch {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Smooth hardware-accelerated animations */
+  .gpu-accelerated {
+    transform: translateZ(0);
+    will-change: transform;
+  }
+
+  /* Hide scrollbar on mobile while keeping scroll functionality */
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Tap highlight color for iOS */
+  .tap-transparent {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Screen reader only - visually hidden but accessible to screen readers */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border-width: 0;
+  }
+
+  /* Skip to main content link - visible only on focus for keyboard navigation */
+  .skip-link {
+    position: absolute;
+    top: -100%;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    padding: 0.75rem 1.5rem;
+    background-color: theme("colors.brand.700");
+    color: white;
+    font-weight: 600;
+    border-radius: 0 0 0.5rem 0.5rem;
+    text-decoration: none;
+    transition: top 0.2s ease-in-out;
+  }
+
+  .skip-link:focus {
+    top: 0;
+    outline: 2px solid theme("colors.brand.500");
+    outline-offset: 2px;
+  }
+}
+
+/* Typing indicator animation */
+@keyframes typing-dots {
+  0%,
+  20% {
+    content: "";
+  }
+  40% {
+    content: ".";
+  }
+  60% {
+    content: "..";
+  }
+  80%,
+  100% {
+    content: "...";
+  }
+}
+
+.typing-indicator {
+  display: inline-flex;
+  align-items: center;
+}
+
+.typing-dots::after {
+  content: "";
+  animation: typing-dots 1.5s infinite;
+  width: 1em;
+  display: inline-block;
+}
+
+/* Side sheet entrance (notification sheet: full page on mobile, right-anchored on md+) */
+@keyframes sheet-slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sheet-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-sheet-in-right {
+  animation: sheet-slide-in-right 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.animate-scrim-in {
+  animation: sheet-scrim-in 180ms ease-out;
+}
+
+/* Respect user's preference for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

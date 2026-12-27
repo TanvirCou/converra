@@ -1,0 +1,22 @@
+{
+  "name": "Converra",
+  "short_name": "Converra",
+  "start_url": "/chat",
+  "icons": [
+    {
+      "src": "/web-app-manifest-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/web-app-manifest-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "theme_color": "#367f6d",
+  "background_color": "#f1f9f6",
+  "display": "standalone"
+}

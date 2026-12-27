@@ -1,0 +1,39 @@
+# Live demo
+
+The demo is the same app built another way: no server, no database and no login. A sample shop (Meghna Distribution, all names invented) runs inside the visitor's browser, and a refresh starts it over.
+
+## How it differs from the full app
+
+| | Demo | Full app |
+| --- | --- | --- |
+| Sign-in | None | Account and password |
+| Data | Sample data in the browser, gone after a refresh | PostgreSQL, one schema per workspace |
+| Needs | Any static host | Docker, or the production stack |
+| Chats, orders, board, stock, payments, invoices, riders | Work on the sample data | Work |
+| Sending a message | Appears on the screen only | Reaches the customer |
+| AI replies, connecting WhatsApp, uploads, imports, plan payments, API keys | Say that they are switched off | Work once configured |
+| Steadfast booking | Pretends | Books a parcel |
+| Map | OpenStreetMap, places already saved | Google Maps or Geoapify, with prospect search |
+
+## Run or build it
+
+```powershell
+bun run --cwd apps/web dev:demo     # http://localhost:5446
+bun run --cwd apps/web build:demo   # writes apps/web/dist-demo
+```
+
+Run `bun install` once first. Docker is not needed.
+
+## Put it online
+
+1. Build it with the second command above.
+2. In Cloudflare, create a Pages project and choose to upload assets directly.
+3. Upload the `apps/web/dist-demo` folder.
+
+Pages serves `index.html` for every address by itself. Any other static host works if you set that rule there. The map uses OpenStreetMap's public tiles, which are meant for light use.
+
+## Change it
+
+- The code is in `apps/web/src/demo`, and the sample data in `data.json` there.
+- The normal build leaves the demo out, and the demo build does not read `.env`.
+- When you add an API call to a screen, add its answer in the demo too. Without one, the demo says that the feature is switched off.
