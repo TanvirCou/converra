@@ -24,7 +24,12 @@ import {
   refuseIfPaid,
 } from "./payments.service.js";
 import { riderOf } from "./riders.service.js";
-import { listStages, stageOf } from "./stages.service.js";
+import {
+  listStages,
+  refuseHiddenCancel,
+  refuseHiddenEdit,
+  stageOf,
+} from "./stages.service.js";
 import { settleStock } from "./stock.service.js";
 
 export async function getOrders(ctx: SalesContext, params: OrderFilters = {}) {
@@ -315,6 +320,7 @@ export const newOrderNumber = () =>
   `ORD-${Date.now().toString(36).toUpperCase()}${randomBytes(2).toString("hex").toUpperCase()}`;
 
 export async function createOrder(ctx: SalesContext, data: OrderInput) {
+  refuseHiddenEdit(ctx, data.status);
   const items = data.items.filter((item) => item.quantity > 0);
   if (items.length === 0) {
     throw new SalesError("At least one order line item is required.");
@@ -365,6 +371,9 @@ export async function updateOrder(ctx: SalesContext, data: UpdateOrderInput) {
       .forUpdate()
       .executeTakeFirst();
     if (!existing) throw new SalesError("Order not found.", 404);
+    if (data.status && data.status !== existing.status) {
+      refuseHiddenCancel(ctx, data.status);
+    }
     await trx
       .updateTable("salesOrders")
       .set({

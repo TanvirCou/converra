@@ -354,9 +354,9 @@ messageRoutes.get(
  * POST /conversations/:id/history - Request the next remote history page from
  * the primary WhatsApp device after local database pages are exhausted.
  */
-messageRoutes.post("/:id/history", async (c) => {
+messageRoutes.post("/:id/history", requireMessageSendPermission, async (c) => {
   const { tenantDb, companyId } = getRouteContext(c);
-  const contactId = c.req.param("id");
+  const contactId = c.req.param("id")!;
   const now = toDbDate();
   const staleRequestBefore = new Date(
     now.getTime() - REMOTE_HISTORY_RESPONSE_TIMEOUT_MS,

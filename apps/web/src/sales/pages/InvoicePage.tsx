@@ -14,6 +14,7 @@ import { formatBdt, formatDay } from "@/lib/api/billing";
 import { issueInvoice } from "../api";
 import { useRouter } from "../compat/navigation";
 import { salesPath } from "../compat/paths";
+import { toSalesPermissions } from "../compat/permissions";
 import type OrderDetailClient from "../components/orders/OrderDetailClient";
 import { useSales, WhenLoaded } from "./SalesLayout";
 
@@ -51,7 +52,7 @@ export function InvoicePage() {
             )}
           </div>
           {data.order.invoiceNumber === null ? (
-            <NoInvoice orderId={id} canCreate={can("can_manage_orders")} />
+            <NoInvoice orderId={id} canCreate={toSalesPermissions(can).canInvoice} />
           ) : (
             <Printable
               title={invoiceLabel(data.order.invoiceNumber)}

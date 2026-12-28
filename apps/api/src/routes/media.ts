@@ -19,7 +19,8 @@ import { authMiddleware } from "../middleware/auth.js";
 import { getRouteContext } from "../middleware/context.js";
 import { createConditionalRateLimiter } from "../middleware/rate-limit.js";
 import { requireMessageVisibility } from "../middleware/resource-visibility.js";
-import { tenantMiddleware } from "../middleware/tenant.js";
+import { requirePermission, tenantMiddleware } from "../middleware/tenant.js";
+import { PERMISSIONS } from "../services/permission.service.js";
 
 const logger = createLogger("MediaRoutes");
 
@@ -279,106 +280,111 @@ mediaRoutes.post(
   },
 );
 
-mediaRoutes.post("/upload", uploadRateLimiter, async (c) => {
-  const { companyId } = getRouteContext(c);
+mediaRoutes.post(
+  "/upload",
+  requirePermission(PERMISSIONS.CAN_SEND_MESSAGES),
+  uploadRateLimiter,
+  async (c) => {
+    const { companyId } = getRouteContext(c);
 
-  // Reject oversized uploads *before* buffering. Hono's `parseBody()`
-  // materializes the entire multipart body in memory (`request.arrayBuffer()`
-  // then `Response(arrayBuffer).formData()`) before the handler can inspect
-  // `file.size`, so the post-buffer file-size check below cannot bound peak
-  // memory on its own. Content-Length is available at the header level, so
-  // refusing it here prevents the body from being read at all. The server's
-  // `maxRequestBodySize` (set in src/index.ts) is the backstop for a spoofed
-  // or absent Content-Length; the post-buffer `file.size` check is the
-  // authoritative file-size guard.
-  if (
-    isUploadBodyTooLarge(c.req.header("Content-Length"), MAX_UPLOAD_BODY_SIZE)
-  ) {
-    return badRequest(c, "File too large. Maximum size is 50MB");
-  }
-
-  // Parse multipart form data
-  const body = await c.req.parseBody();
-  const file = body.file;
-
-  if (!file || !(file instanceof File)) {
-    return badRequest(c, "No file provided");
-  }
-
-  // Validate file size (max 50MB) — the authoritative limit, evaluated after
-  // the pre-buffer Content-Length guard. Catches a spoofed or absent
-  // Content-Length whose actual body stayed under the server's
-  // maxRequestBodySize backstop but whose file exceeds the route cap.
-  if (file.size > MAX_FILE_SIZE) {
-    return badRequest(c, "File too large. Maximum size is 50MB");
-  }
-
-  // Validate file type
-  const allowedTypes = [
-    // Images
-    "image/jpeg",
-    "image/jpg",
-    "image/png",
-    "image/gif",
-    "image/webp",
-    // Videos
-    "video/mp4",
-    "video/quicktime",
-    "video/mpeg",
-    // Audio
-    "audio/mpeg",
-    "audio/mp4",
-    "audio/ogg",
-    "audio/wav",
-    // Documents
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/zip",
-    "application/x-rar-compressed",
-    "text/plain",
-  ];
-
-  if (!allowedTypes.includes(file.type)) {
-    return badRequest(
-      c,
-      `Unsupported file type: ${file.type}. Allowed types: images, videos, audio, PDF, Office documents, ZIP, TXT`,
-    );
-  }
-
-  try {
-    // Convert File to Buffer
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    // Upload to S3 (returns presigned URL + key + data)
-    const uploadResult = await uploadMedia(
-      buffer,
-      file.type,
-      companyId,
-      file.name,
-    );
-
-    return successData(c, {
-      mediaUrl: uploadResult.url, // Presigned URL for frontend
-      fileName: file.name,
-      fileSize: file.size,
-      mimeType: file.type,
-      key: uploadResult.key,
-      mediaReference: uploadResult.reference,
-    });
-  } catch (error) {
-    logger.error({ err: formatError(error) }, "Failed to upload media");
-
-    // Check for specific error types
-    if (error instanceof Error) {
-      if (error.message.includes("path traversal")) {
-        return badRequest(c, "Invalid filename");
-      }
+    // Reject oversized uploads *before* buffering. Hono's `parseBody()`
+    // materializes the entire multipart body in memory (`request.arrayBuffer()`
+    // then `Response(arrayBuffer).formData()`) before the handler can inspect
+    // `file.size`, so the post-buffer file-size check below cannot bound peak
+    // memory on its own. Content-Length is available at the header level, so
+    // refusing it here prevents the body from being read at all. The server's
+    // `maxRequestBodySize` (set in src/index.ts) is the backstop for a spoofed
+    // or absent Content-Length; the post-buffer `file.size` check is the
+    // authoritative file-size guard.
+    if (
+      isUploadBodyTooLarge(c.req.header("Content-Length"), MAX_UPLOAD_BODY_SIZE)
+    ) {
+      return badRequest(c, "File too large. Maximum size is 50MB");
     }
 
-    return serverError(c, "Failed to upload media");
-  }
-});
+    // Parse multipart form data
+    const body = await c.req.parseBody();
+    const file = body.file;
+
+    if (!file || !(file instanceof File)) {
+      return badRequest(c, "No file provided");
+    }
+
+    // Validate file size (max 50MB) — the authoritative limit, evaluated after
+    // the pre-buffer Content-Length guard. Catches a spoofed or absent
+    // Content-Length whose actual body stayed under the server's
+    // maxRequestBodySize backstop but whose file exceeds the route cap.
+    if (file.size > MAX_FILE_SIZE) {
+      return badRequest(c, "File too large. Maximum size is 50MB");
+    }
+
+    // Validate file type
+    const allowedTypes = [
+      // Images
+      "image/jpeg",
+      "image/jpg",
+      "image/png",
+      "image/gif",
+      "image/webp",
+      // Videos
+      "video/mp4",
+      "video/quicktime",
+      "video/mpeg",
+      // Audio
+      "audio/mpeg",
+      "audio/mp4",
+      "audio/ogg",
+      "audio/wav",
+      // Documents
+      "application/pdf",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.ms-excel",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/zip",
+      "application/x-rar-compressed",
+      "text/plain",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      return badRequest(
+        c,
+        `Unsupported file type: ${file.type}. Allowed types: images, videos, audio, PDF, Office documents, ZIP, TXT`,
+      );
+    }
+
+    try {
+      // Convert File to Buffer
+      const arrayBuffer = await file.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+
+      // Upload to S3 (returns presigned URL + key + data)
+      const uploadResult = await uploadMedia(
+        buffer,
+        file.type,
+        companyId,
+        file.name,
+      );
+
+      return successData(c, {
+        mediaUrl: uploadResult.url, // Presigned URL for frontend
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type,
+        key: uploadResult.key,
+        mediaReference: uploadResult.reference,
+      });
+    } catch (error) {
+      logger.error({ err: formatError(error) }, "Failed to upload media");
+
+      // Check for specific error types
+      if (error instanceof Error) {
+        if (error.message.includes("path traversal")) {
+          return badRequest(c, "Invalid filename");
+        }
+      }
+
+      return serverError(c, "Failed to upload media");
+    }
+  },
+);

@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#try-the-demo">Demo</a> ·
+  <a href="https://converra.pages.dev">Live demo</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-an-order-moves">Workflow</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -33,18 +33,22 @@ Small businesses take orders in WhatsApp, Messenger, Instagram and Telegram, the
 
 The demo runs entirely in the browser: no sign-up, no server and no Docker. It opens a sample distributor with chats, orders, stock and riders already in place.
 
-<!-- After you publish the demo, put its address here: **[Open the live demo](https://your-project.pages.dev)** -->
+**[Open the live demo](https://converra.pages.dev)** and press **Try live demo**.
+
+To run it on your own computer:
 
 ```powershell
 bun install
 bun run --cwd apps/web dev:demo
 ```
 
-Open <http://localhost:5446>, then try this:
+Then open <http://localhost:5446>.
+
+Things to try:
 
 1. Open **Inbox** and choose Jamal Uddin's chat. The AI has written an order down.
 2. Press **Review**, check the items, and approve.
-3. Find the order under **Sales → Open orders** and move it along.
+3. Find the order under **Sales → Open orders** and drag it to the next step.
 4. Record a payment, then give the delivery to a rider under **Sales → Deliveries**.
 
 All data is invented, and a refresh starts it over. Connecting WhatsApp, live AI replies, uploads and online payment are switched off there. [How the demo works, and how to host it for free](docs/demo.md).
@@ -55,7 +59,7 @@ All data is invented, and a refresh starts it over. Connecting WhatsApp, live AI
 | --- | --- |
 | **Shared inbox** | WhatsApp, Telegram, Messenger and Instagram together, with assignment, notes, tags, quick replies and broadcasts |
 | **AI replies and orders** | Answers from your product list and writes orders down. A person approves each one before it counts. Part of the Professional plan |
-| **Order board** | Each business type has its own steps. A restaurant gets a kitchen screen |
+| **Order board** | Drag orders from step to step, by mouse or touch. Each business type has its own steps. A restaurant gets a kitchen screen |
 | **Payments and invoices** | Cash, bKash, Nagad, card or bank, in full or in parts, with dues and printable invoices |
 | **Stock** | Goes down with each order, comes back with a cancelled one, and warns when it runs low |
 | **Delivery** | Your own riders with a phone page in Bangla or English, or Steadfast courier in one click |

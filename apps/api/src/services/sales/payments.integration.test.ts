@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@converra/database";
-import type { ChatOrderInput, PaymentInput } from "@converra/shared";
+import {
+  type ChatOrderInput,
+  type PaymentInput,
+  ROLE_PERMISSION_PRESETS,
+} from "@converra/shared";
 import { sql } from "kysely";
 import {
   clearTenantConnection,
@@ -16,6 +20,7 @@ import {
 import { getContactSales } from "./chat-link.service.js";
 import { createChatOrder } from "./chat-order.service.js";
 import { getSalesDb, type SalesContext } from "./context.js";
+import { getSalesToday } from "./dashboard.service.js";
 import {
   bulkDeleteOrders,
   cancelOrder,
@@ -76,7 +81,7 @@ describe("payments", () => {
       companyId,
       userId: crypto.randomUUID(),
       role: "owner",
-      permissions: { can_view_revenue: true } as never,
+      permissions: ROLE_PERMISSION_PRESETS.owner,
       entitlements: {
         planName: "Test",
         limits: { businesses: null, ordersPerMonth: null },
@@ -289,6 +294,45 @@ describe("payments", () => {
     expect(overview.customers.some((c) => c.name === "Race")).toBe(false);
   });
 
+  integrationTest("sums up today for the main dashboard", async () => {
+    const manager = {
+      ...ctx,
+      permissions: ROLE_PERMISSION_PRESETS.owner,
+    };
+    const before = await getSalesToday(manager);
+    expect(before).toMatchObject({
+      openOrders: (await getOrderBoard(ctx)).total,
+      dueBdt: (await getPaymentsOverview(ctx, "today")).totalDueBdt,
+      aiOrders: 0,
+    });
+    const business = await customer("Today");
+    const place = async (orderedAt: string) =>
+      (
+        await createOrder(ctx, {
+          businessId: business,
+          orderedAt,
+          items: [{ sourceProductName: "Soap", quantity: 1, unitPriceBdt: 70 }],
+        })
+      ).orderId;
+    const now = Date.now();
+    const id = await place(new Date(now).toISOString());
+    // Neither yesterday's order nor tomorrow's is a sale of today.
+    await place(new Date(now - 86_400_000).toISOString());
+    await place(new Date(now + 86_400_000).toISOString());
+    const after = await getSalesToday(manager);
+    expect(after.soldTodayBdt).toBe(Number(before.soldTodayBdt) + 70);
+    expect(after.openOrders).toBe(before.openOrders + 3);
+    await cancelOrder(ctx, id);
+    expect((await getSalesToday(manager)).soldTodayBdt).toBe(
+      before.soldTodayBdt,
+    );
+    expect(await getSalesToday({ ...ctx, permissions: null })).toMatchObject({
+      soldTodayBdt: null,
+      dueBdt: null,
+      aiOrders: null,
+    });
+  });
+
   integrationTest("numbers invoices without gaps or repeats", async () => {
     const business = await customer("Invoice");
     const ids = await Promise.all([1, 2, 3].map(() => order(business, 100)));
@@ -334,8 +378,8 @@ describe("payments", () => {
       false,
       false,
     ]);
-    expect(record.permission).toBe("can_manage_orders");
-    expect(salesActions.voidPayment.permission).toBe("can_delete_sales");
+    expect(record.permission).toBe("can_take_payments");
+    expect(salesActions.voidPayment.permission).toBe("can_void_payments");
     expect(salesActions.getPaymentsOverview.permission).toBe(
       "can_view_revenue",
     );

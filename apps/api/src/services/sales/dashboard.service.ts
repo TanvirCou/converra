@@ -1,6 +1,12 @@
-import type { DashboardKPIData, DistrictSalesItem } from "@converra/shared";
+import type {
+  DashboardKPIData,
+  DistrictSalesItem,
+  SalesToday,
+} from "@converra/shared";
 import { sql } from "kysely";
 import { DHAKA, type SalesContext } from "./context.js";
+import { getOrderDrafts } from "./order-drafts.service.js";
+import { getPaymentsOverview } from "./payments.service.js";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const share = (part: number, whole: number) =>
@@ -188,5 +194,30 @@ export async function getDashboardKPIs(
       itemCount: Number(o.itemCount ?? 0),
       totalBdt: money(o.totalAmountBdt),
     })),
+  };
+}
+
+/** Dues and AI orders come from their own pages' reads, so they always agree. */
+export async function getSalesToday(ctx: SalesContext): Promise<SalesToday> {
+  const { can_view_revenue, can_add_orders } = ctx.permissions ?? {};
+  const [orders, payments, drafts] = await Promise.all([
+    ctx.db
+      .selectFrom("salesOrders")
+      .select([
+        sql<string>`count(*) FILTER (WHERE status = 'PENDING')`.as("open"),
+        sql<string>`coalesce(sum(total_amount_bdt) FILTER (
+          WHERE status NOT IN ('CANCELLED', 'RETURNED')
+          AND (coalesce(ordered_at, created_at) AT TIME ZONE ${sql.lit(DHAKA)})::date = (now() AT TIME ZONE ${sql.lit(DHAKA)})::date
+        ), 0)`.as("soldToday"),
+      ])
+      .executeTakeFirstOrThrow(),
+    can_view_revenue ? getPaymentsOverview(ctx, "today") : null,
+    can_add_orders ? getOrderDrafts(ctx) : null,
+  ]);
+  return {
+    soldTodayBdt: can_view_revenue ? Number(orders.soldToday) : null,
+    openOrders: Number(orders.open),
+    dueBdt: payments?.totalDueBdt ?? null,
+    aiOrders: drafts?.open.length ?? null,
   };
 }

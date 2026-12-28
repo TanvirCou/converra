@@ -25,7 +25,7 @@ export interface ProductAnalyticsEvents {
     messageType: "text" | "image" | "video" | "audio" | "document" | "other";
   };
   conversation_resolved: Record<string, never>;
-  teammate_invited: { role: "admin" | "member" };
+  teammate_invited: { role: "admin" | "moderator" | "member" };
   quick_reply_used: Record<string, never>;
   broadcast_created: {
     delivery: "immediate" | "scheduled";

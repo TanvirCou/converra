@@ -4,6 +4,7 @@ import type {
   MapBusiness,
   MapClientConfig,
   MapEngine,
+  MemberPermissions,
   OrderBoard as OrderBoardData,
   RestaurantProspect,
 } from "@converra/shared";
@@ -135,11 +136,22 @@ export function BusinessPage() {
   );
 }
 
+/** Rows an order form picks from; none for a member who may not see them. */
+function useChoices<T>(name: string, permission: keyof MemberPermissions) {
+  const { can } = useWorkspace();
+  const enabled = can(permission);
+  const query = useSales<T[]>(name, ACTIVE, { enabled });
+  return { ...query, data: enabled ? query.data : [] } as typeof query;
+}
+
 export function OrdersPage() {
   const permissions = usePermissions();
   const orders = useSales<OrderRow[]>("getOrders");
-  const businesses = useSales<BusinessListItem[]>("getBusinesses", ACTIVE);
-  const products = useSales<ProductRow[]>("getProducts", ACTIVE);
+  const businesses = useChoices<BusinessListItem>(
+    "getBusinesses",
+    "can_view_customers",
+  );
+  const products = useChoices<ProductRow>("getProducts", "can_view_products");
   return (
     <WhenLoaded queries={{ orders, businesses, products }}>
       {(data) => (
@@ -174,7 +186,11 @@ export function BoardPage() {
             Orders still being worked on, longest waiting first. New ones appear
             here by themselves.
           </PageHeader>
-          <OrderBoard {...data} canMove={can("can_manage_orders")} />
+          <OrderBoard
+            {...data}
+            canMove={can("can_edit_orders")}
+            canTakePayment={can("can_take_payments")}
+          />
         </div>
       )}
     </WhenLoaded>
@@ -185,7 +201,7 @@ export function OrderPage() {
   const { id = "" } = useParams();
   const permissions = usePermissions();
   const order = useSales<OrderDetail>("getOrder", [id]);
-  const products = useSales<ProductRow[]>("getProducts", ACTIVE);
+  const products = useChoices<ProductRow>("getProducts", "can_view_products");
   return (
     <WhenLoaded queries={{ order, products }}>
       {(data) => (
@@ -305,6 +321,7 @@ function TerritoryMap() {
               apiKey: apiKey ?? "",
               focusId: search.get("focus") ?? undefined,
               canAddBusiness: permissions.canAddBusiness,
+              canEditBusiness: permissions.canEditBusiness,
             };
             if (engine === "geoapify") return <GeoapifyMapClient {...common} />;
             if (loadedGoogleKey && loadedGoogleKey !== apiKey) {

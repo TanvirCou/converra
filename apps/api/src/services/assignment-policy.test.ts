@@ -6,11 +6,18 @@ const base = {
   targetUserId: "actor",
   targetIsCompanyMember: true,
   canAssignContacts: false,
+  canSendMessages: true,
 };
 
 describe("contact assignment policy", () => {
   test("allows an unassigned self-claim", () => {
     expect(decideContactAssignment(base)).toBe("allow");
+  });
+
+  test("denies a claim by somebody who cannot answer", () => {
+    expect(decideContactAssignment({ ...base, canSendMessages: false })).toBe(
+      "permission_denied",
+    );
   });
 
   test("allows authorized reassignment", () => {

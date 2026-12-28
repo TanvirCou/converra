@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { permissionGroups } from "./permission-options";
+import { PermissionEditor } from "./PermissionEditor";
 import { useTranslation } from "react-i18next";
 
 type AccessMode = "defaults" | "custom";
@@ -114,50 +114,10 @@ export function MemberPermissionsDialog({
               </p>
             </div>
           ) : (
-            <div className="space-y-5">
-              {permissionGroups.map((group) => (
-                <fieldset
-                  key={group.label}
-                  className="overflow-hidden rounded-xl border border-[#d5eae5] dark:border-dark-border"
-                >
-                  <legend className="ml-3 px-1 text-xs font-bold uppercase tracking-[0.12em] text-[#637571] dark:text-dark-text-secondary">
-                    {group.label}
-                  </legend>
-                  <div className="divide-y divide-[#e1f0ed] dark:divide-dark-border">
-                    {group.options.map((option) => (
-                      <label
-                        key={option.key}
-                        className="flex cursor-pointer items-start gap-3 p-3.5 hover:bg-[#f8faf8] dark:hover:bg-dark-tertiary/50"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={permissions[option.key]}
-                          onChange={(event) =>
-                            setPermissions((current) =>
-                              current
-                                ? {
-                                    ...current,
-                                    [option.key]: event.target.checked,
-                                  }
-                                : current,
-                            )
-                          }
-                          className="mt-1 h-4 w-4 rounded border-gray-300 accent-brand-600"
-                        />
-                        <span>
-                          <span className="block text-sm font-medium">
-                            {option.label}
-                          </span>
-                          <span className="block text-xs leading-5 text-[#637571] dark:text-dark-text-secondary">
-                            {option.description}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
-            </div>
+            <PermissionEditor
+              permissions={permissions}
+              onChange={setPermissions}
+            />
           )}
 
           <DialogFooter>

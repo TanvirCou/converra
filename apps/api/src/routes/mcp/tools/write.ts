@@ -900,6 +900,7 @@ export const writeTools: McpToolDefinition[] = [
           targetUserId,
           targetIsCompanyMember: true,
           canAssignContacts: permissions.can_assign_contacts,
+          canSendMessages: permissions.can_send_messages,
         }) === "permission_denied"
       ) {
         throw new McpToolError(
@@ -920,6 +921,7 @@ export const writeTools: McpToolDefinition[] = [
             currentAssigneeId: previousAssigneeId,
             targetIsCompanyMember: true,
             canAssignContacts: permissions.can_assign_contacts,
+            canSendMessages: permissions.can_send_messages,
           }) === "permission_denied"
         ) {
           throw new McpToolError(
@@ -973,6 +975,7 @@ export const writeTools: McpToolDefinition[] = [
             currentAssigneeId: previousAssigneeId,
             targetIsCompanyMember: true,
             canAssignContacts: permissions.can_assign_contacts,
+            canSendMessages: permissions.can_send_messages,
           }) === "permission_denied"
         ) {
           return { forbiddenTakeover: true as const };
@@ -1165,6 +1168,7 @@ export const writeTools: McpToolDefinition[] = [
   },
   {
     name: "update_contact",
+    permission: "can_send_messages",
     description:
       "Update a contact's saved display name or its shared profile note. Pass null to clear a field; omit a field to leave it unchanged. Blocking is deliberately not exposed here - it sends a command to WhatsApp and is a different class of action from an edit.",
     scope: "write",
@@ -1243,6 +1247,7 @@ export const writeTools: McpToolDefinition[] = [
   },
   {
     name: "add_contact_note",
+    permission: "can_send_messages",
     description:
       "Add a note to a contact or conversation. Shared notes are visible to the whole team; private notes only to the token owner. Pass contactId or conversationId.",
     scope: "write",
@@ -1353,6 +1358,7 @@ export const writeTools: McpToolDefinition[] = [
   },
   {
     name: "create_tag",
+    permission: "can_send_messages",
     description:
       "Create a workspace tag. Always check list_tags first and reuse an existing tag when one matches.",
     scope: "write",
@@ -1386,6 +1392,7 @@ export const writeTools: McpToolDefinition[] = [
   },
   {
     name: "tag_contact",
+    permission: "can_send_messages",
     description:
       "Add an existing tag to a contact or conversation. Pass contactId or conversationId.",
     scope: "write",
@@ -1455,6 +1462,7 @@ export const writeTools: McpToolDefinition[] = [
   },
   {
     name: "untag_contact",
+    permission: "can_send_messages",
     description:
       "Remove a tag from a contact or conversation. Pass contactId or conversationId.",
     scope: "write",

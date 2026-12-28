@@ -20,7 +20,11 @@ import { advanceMessageStatus } from "@converra/shared";
 import type { Dispatch, SetStateAction } from "react";
 import { queryKeys } from "../../hooks/query-keys";
 import { markConversationAsRead } from "../../lib/api/conversations";
-import { bindEvent, bindUserEvent } from "../../lib/realtime";
+import {
+  bindEvent,
+  bindUserEvent,
+  type RealtimeEventData,
+} from "../../lib/realtime";
 import { showRealtimeToast } from "../../lib/toast-notifications";
 import type { TypingIndicator } from "../../stores/chat-store";
 import { useChatStore } from "../../stores/chat-store";
@@ -111,14 +115,17 @@ export function registerRealtimeEventHandlers({
   setTypingTimeout,
   clearTypingTimeout,
 }: RealtimeEventHandlerOptions): (() => void)[] {
+  const showToast = (data: RealtimeEventData) => {
+    const payload =
+      data.payload && typeof data.payload === "object"
+        ? { connectionId: data.connectionId, ...data.payload }
+        : data.payload;
+    showRealtimeToast(payload, navigate);
+  };
   return [
-    bindEvent("notification:toast", (data) => {
-      const payload =
-        data.payload && typeof data.payload === "object"
-          ? { connectionId: data.connectionId, ...data.payload }
-          : data.payload;
-      showRealtimeToast(payload, navigate);
-    }),
+    bindEvent("notification:toast", showToast),
+    // About one conversation, so only its viewers get it.
+    bindUserEvent("notification:toast", showToast),
     // Delivered on this user's own channel: the server fans it out only to
     // members authorized to read the conversation.
     bindUserEvent<NewMessagePayload>("message:new", (data) => {

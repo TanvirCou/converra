@@ -8,7 +8,8 @@ describe("company member hierarchy", () => {
     expect(canManageMember("owner", "owner")).toBe(false);
   });
 
-  test("admins can manage members only", () => {
+  test("admins can manage moderators and members only", () => {
+    expect(canManageMember("admin", "moderator")).toBe(true);
     expect(canManageMember("admin", "member")).toBe(true);
     expect(canManageMember("admin", "admin")).toBe(false);
     expect(canManageMember("admin", "owner")).toBe(false);
@@ -17,5 +18,7 @@ describe("company member hierarchy", () => {
   test("custom management capability does not bypass role hierarchy", () => {
     expect(canManageMember("member", "member")).toBe(false);
     expect(canManageMember("member", "admin")).toBe(false);
+    expect(canManageMember("moderator", "moderator")).toBe(false);
+    expect(canManageMember("moderator", "admin")).toBe(false);
   });
 });

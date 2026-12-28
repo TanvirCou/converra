@@ -54,7 +54,7 @@ sequenceDiagram
 
 - **Auth:** `Authorization: Bearer <access-token>` (JWT). Refresh tokens live in an HTTP-only cookie.
 - **Tenant:** Most tenant routes use `X-Company-ID: <workspace-uuid>`; company-resource routes resolve `:id` instead. The tenant middleware resolves membership, role, permissions, and opens the per-tenant `tenant_<uuid>` schema connection.
-- **Permissions:** feature-based (`can_send_messages`, `can_manage_connections`, ...) plus role hierarchy (owner > admin > member).
+- **Permissions:** feature-based (`can_send_messages`, `can_manage_connections`, ...) plus role hierarchy (owner > admin > moderator > member).
 
 ### Async command path
 

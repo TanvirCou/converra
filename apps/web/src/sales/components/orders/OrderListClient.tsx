@@ -66,6 +66,7 @@ export default function OrderListClient({
   const toast = useToast();
   const canRecordOrder = hasPermission(userPermissions, "canRecordOrder");
   const canUpdateOrder = hasPermission(userPermissions, "canUpdateOrder");
+  const canCancelOrder = hasPermission(userPermissions, "canCancelOrder");
   const canDeleteOrder = hasPermission(userPermissions, "canDeleteOrder");
   const canImport = hasPermission(userPermissions, "canImport");
   const [orders, setOrders] = useState<OrderDisplay[]>(initialOrders);
@@ -470,7 +471,7 @@ export default function OrderListClient({
                   </td>
                   <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300 min-w-32">{o.businessArea}</td>
                   <td className="px-4 py-3.5 whitespace-nowrap">
-                    <OrderStageSelect order={o} canUpdate={canUpdateOrder} />
+                    <OrderStageSelect order={o} canUpdate={canUpdateOrder} canCancel={canCancelOrder} />
                   </td>
                   <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                     {o.itemCount > 0 ? (
@@ -552,7 +553,7 @@ export default function OrderListClient({
                   </span>
                 </div>
 
-                <OrderStageSelect order={o} canUpdate={canUpdateOrder} />
+                <OrderStageSelect order={o} canUpdate={canUpdateOrder} canCancel={canCancelOrder} />
               </div>
 
               {/* Business Name & Area */}
@@ -636,6 +637,7 @@ export default function OrderListClient({
 
       {/* Edit Order Modal */}
       <EditOrderModal
+        canCancel={canCancelOrder}
         isOpen={!!editingOrder}
         onClose={() => setEditingOrder(null)}
         order={editingOrder}
@@ -840,7 +842,7 @@ export default function OrderListClient({
             </Link>
           </div>
 
-          {(canUpdateOrder || canDeleteOrder) && (
+          {(canUpdateOrder || canCancelOrder || canDeleteOrder) && (
             <div className="py-1">
               {canUpdateOrder && (
                 <button
@@ -876,7 +878,7 @@ export default function OrderListClient({
                 </button>
               )}
 
-              {canUpdateOrder && openActionOrder.status === "PENDING" && (
+              {canCancelOrder && openActionOrder.status === "PENDING" && (
                 <button
                   type="button"
                   onClick={() => {

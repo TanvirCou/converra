@@ -352,7 +352,7 @@ export function RealtimeProvider({
       handler: EventHandler<T>,
     ): (() => void) =>
       bindUserEvent(eventType, (data: RealtimeEventData<T>) =>
-        handler(data.payload),
+        handler({ ...data.payload, connectionId: data.connectionId } as T),
       ),
     [],
   );
@@ -394,7 +394,14 @@ export function RealtimeProvider({
       activeCompanyIdRef.current = null;
       activeUserIdRef.current = null;
     };
-  }, [autoConnect, connect, disconnect, currentCompanyId, user?.id, fetchSyncStatus]);
+  }, [
+    autoConnect,
+    connect,
+    disconnect,
+    currentCompanyId,
+    user?.id,
+    fetchSyncStatus,
+  ]);
 
   // Reconnect and reconcile active chats on tab focus and online events
   useEffect(() => {

@@ -1,12 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@converra/database";
+import {
+  GRANTABLE_PERMISSIONS,
+  ROLE_PERMISSION_PRESETS,
+} from "@converra/shared";
 import { sql } from "kysely";
 import { app } from "../app.js";
+import type { QREvent, StatusEvent } from "../lib/nats/types/events.js";
 import { hashPassword } from "../lib/password.js";
 import { AiOrchestratorService } from "../services/ai-agent/ai-orchestrator.service.js";
 import { syncConnectionAllowance } from "../services/billing/entitlements.service.js";
 import { createCompany } from "../services/company/core.js";
-import { runScheduledCourierSync } from "../services/saas-scheduler.service.js";
+import { handleQREvent } from "../services/handlers/connection-handlers.js";
+import { handleStatusEvent } from "../services/handlers/status-handlers.js";
+import {
+  latestSyncSlot,
+  runScheduledCourierSync,
+} from "../services/saas-scheduler.service.js";
 import {
   clearTenantConnection,
   getSchemaName,
@@ -294,12 +304,604 @@ describe("sales module", () => {
     ] as [string, ...unknown[]][]) {
       expect((await act(member, name, ...args)).status).toBe(403);
     }
-    const dashboard = (await act(member, "getDashboardKPIs")).body;
-    expect(dashboard).toMatchObject({ isAdmin: false, totalRevenue: 0 });
-    expect(dashboard.recentOrders[0].totalBdt).toBe(0);
+    for (const name of ["getDashboardKPIs", "getSalesToday"]) {
+      expect((await act(member, name)).status).toBe(403);
+    }
+    expect((await request(member, "GET", "/analytics/dashboard")).status).toBe(
+      403,
+    );
     expect((await request(member, "GET", "/billing")).status).toBe(403);
     expect((await request(a, "GET", "/platform/companies")).status).toBe(404);
   });
+
+  integrationTest("lets members add orders only as pending", async () => {
+    const [{ id }] = (await act(a, "getBusinesses")).body;
+    const add = (session: Session, status?: string) =>
+      act(session, "createOrder", {
+        businessId: id,
+        ...(status && { status }),
+        items: [{ quantity: 1, unitPriceBdt: 900 }],
+      });
+    const before = (await act(a, "getDashboardKPIs")).body.totalRevenue;
+    for (const status of ["COMPLETED", "PARTIAL", "CANCELLED", "RETURNED"]) {
+      expect((await add(member, status)).status).toBe(403);
+    }
+    expect((await act(a, "getDashboardKPIs")).body.totalRevenue).toBe(before);
+    for (const [session, status] of [
+      [member, undefined],
+      [member, "PENDING"],
+      [a, "CANCELLED"],
+    ] as const) {
+      const made = await add(session, status);
+      expect(made.status).toBe(200);
+      await act(a, "deleteOrder", made.body.orderId);
+    }
+  });
+
+  integrationTest("records who changed access, left or deleted", async () => {
+    const owner = await createOwner("audit");
+    const other = await createOwner("audit-other");
+    const { companyId } = owner;
+    const join = async (label: string): Promise<Session> => {
+      const user = await createUser(label);
+      await db
+        .insertInto("company_members")
+        .values({ company_id: companyId, user_id: user.userId, role: "member" })
+        .execute();
+      return { ...user, companyId };
+    };
+    const [rafi, leaver] = [await join("rafi"), await join("leaver")];
+    const read = async (session: Session, action: string) => {
+      const { status, body } = await request(
+        session,
+        "GET",
+        `/audit?action=${action}`,
+      );
+      expect(status).toBe(200);
+      return body.data as Body[];
+    };
+    const team = `/companies/${companyId}/members`;
+    const target = `${team}/${rafi.userId}`;
+    const change = async (method: string, path: string, body?: unknown) =>
+      expect((await request(owner, method, path, body)).status).toBe(200);
+
+    // Saving what is already there is not a change.
+    await change("PATCH", target, { role: "member" });
+    await change("PATCH", target, { role: "moderator" });
+    await change("PATCH", `${target}/permissions`, { can_send_messages: true });
+    await change("PATCH", `${target}/permissions`, {
+      can_export: true,
+      can_send_messages: false,
+    });
+    await change("POST", `${target}/permissions/reset`);
+    // A refused change leaves no record.
+    expect(
+      (await request(rafi, "PATCH", target, { role: "admin" })).status,
+    ).toBe(403);
+
+    const roles = await read(owner, "member.role_changed");
+    expect(roles).toHaveLength(1);
+    expect(roles[0]).toMatchObject({
+      userId: owner.userId,
+      entityId: rafi.userId,
+      details: { memberName: "rafi", oldRole: "member", newRole: "moderator" },
+    });
+    const access = await read(owner, "member.permissions_changed");
+    expect(access).toHaveLength(2);
+    const [first, reset] = [access[1].details, access[0].details];
+    expect(first.given).toBeTruthy();
+    expect(first.taken).toBeTruthy();
+    expect(reset).toMatchObject({ given: first.taken, taken: first.given });
+
+    const schema = getSchemaName(companyId);
+    const contactId = crypto.randomUUID();
+    await sql`
+      INSERT INTO ${sql.table(`${schema}.contacts`)}
+        (id, phone_number, push_name) VALUES (${contactId}, '8801788888888', 'Rima')
+    `.execute(db);
+    const ids = [1, 2, 3].map(() => crypto.randomUUID());
+    await getTenantConnection(companyId)
+      .insertInto("messages")
+      .values(
+        ids.map((id) => ({
+          id,
+          message_id: id,
+          contact_id: contactId,
+          from_me: false,
+          message_type: "text" as const,
+          content: "the private text",
+          timestamp: new Date(),
+        })),
+      )
+      .execute();
+    await change("DELETE", `/messages/${ids[0]}`);
+    // The first one is gone already, so only two are deleted here.
+    await change("POST", "/messages/batch/delete", { messageIds: ids });
+    const deleted = await read(owner, "message.deleted");
+    expect(deleted.map(({ details }) => details.messageCount)).toEqual([2, 1]);
+    expect(deleted[0].details.contactName).toBe("Rima");
+    expect(JSON.stringify(deleted)).not.toContain("the private text");
+
+    await change("DELETE", target);
+    expect((await read(owner, "member.removed"))[0]).toMatchObject({
+      entityId: rafi.userId,
+      details: { memberName: "rafi", role: "moderator" },
+    });
+
+    expect((await request(leaver, "POST", "/auth/logout")).status).toBe(200);
+    expect(await read(owner, "user.logout")).toMatchObject([
+      { userId: leaver.userId },
+    ]);
+    const { email } = await db
+      .selectFrom("users")
+      .select("email")
+      .where("id", "=", leaver.userId)
+      .executeTakeFirstOrThrow();
+    const signIn = async (password: string) => {
+      const response = await app.request("/api/auth/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      return { status: response.status, body: (await response.json()) as Body };
+    };
+    expect((await signIn("Wrong-Horse-123!")).status).toBe(401);
+    const signedIn = await signIn(PASSWORD);
+    expect(await read(owner, "user.login")).toMatchObject([
+      { userId: leaver.userId },
+    ]);
+    leaver.token = signedIn.body.tokens.accessToken;
+    expect(
+      (await request(leaver, "POST", `/companies/${companyId}/leave`)).status,
+    ).toBe(200);
+    expect(await read(owner, "member.left")).toMatchObject([
+      { userId: leaver.userId, details: { memberName: "leaver" } },
+    ]);
+
+    const heir = await join("heir");
+    await change("POST", `/companies/${companyId}/transfer-ownership`, {
+      userId: heir.userId,
+    });
+    expect(
+      (await read(heir, "member.role_changed"))
+        .slice(0, 2)
+        .map(({ entityId, details }) => [entityId, details.newRole]),
+    ).toEqual([
+      [owner.userId, "admin"],
+      [heir.userId, "owner"],
+    ]);
+
+    // Nothing of this shows in another workspace.
+    for (const action of ["member.role_changed", "user.login"]) {
+      expect(await read(other, action)).toEqual([]);
+    }
+  });
+
+  integrationTest("holds chat changes to their permissions", async () => {
+    const access = `/companies/${a.companyId}/members/${member.userId}/permissions`;
+    const allow = async (...keys: string[]) => {
+      const body = Object.fromEntries(
+        GRANTABLE_PERMISSIONS.map((key) => [
+          key,
+          keys.includes(key) || key === "can_view_all_chats",
+        ]),
+      );
+      expect((await request(a, "PATCH", access, body)).status).toBe(200);
+    };
+    const schema = getSchemaName(a.companyId);
+    const contactId = crypto.randomUUID();
+    await sql`
+      INSERT INTO ${sql.table(`${schema}.contacts`)}
+        (id, phone_number, push_name) VALUES (${contactId}, '8801799999999', 'Rima')
+    `.execute(db);
+    const chat = async (method: string, path: string, body?: unknown) =>
+      (await request(member, method, path, body)).status;
+    const contact = `/contacts/${contactId}`;
+    const assign = `/conversations/${contactId}/assign`;
+    const [toOwner, toSelf] = [a, member].map(({ userId }) => ({
+      targetUserId: userId,
+    }));
+
+    await allow();
+    expect(await chat("PATCH", contact, { customName: "New" })).toBe(403);
+    expect(await chat("PATCH", contact, { isArchived: true })).toBe(403);
+    for (const change of ["archive", "unarchive"]) {
+      expect(await chat("POST", `/conversations/${contactId}/${change}`)).toBe(
+        403,
+      );
+    }
+    expect(await chat("POST", assign, toOwner)).toBe(403);
+    expect(await chat("DELETE", assign)).toBe(403);
+    // Whoever can answer may claim a free chat, not take one of somebody else.
+    expect(await chat("POST", assign, toSelf)).toBe(403);
+    await allow("can_send_messages");
+    expect(await chat("POST", assign, toSelf)).toBe(201);
+    expect((await request(a, "POST", assign, toOwner)).status).toBe(201);
+    expect(await chat("POST", assign, toSelf)).toBe(403);
+    await allow();
+
+    const tag = await request(a, "POST", "/tags", { name: "Regular" });
+    expect(tag.status).toBeLessThan(300);
+    const writes: [string, string, unknown?][] = [
+      ["POST", `${contact}/tags`, { tagId: tag.body.data.id }],
+      ["DELETE", `${contact}/tags/${tag.body.data.id}`],
+      ["POST", `${contact}/notes/shared`, { content: "Pays late" }],
+      ["POST", `${contact}/notes/private`, { content: "Call back" }],
+    ];
+    const ai = `/ai-agent${contact}`;
+    const noteId = crypto.randomUUID();
+    for (const [method, path, body] of [
+      ...writes,
+      ["POST", `/messages/${noteId}/star`],
+      ["DELETE", `/messages/${noteId}/star`],
+      ["POST", "/messages/batch/star", { messageIds: [noteId] }],
+      ["POST", `/conversations/${contactId}/history`, {}],
+      ["POST", "/media/upload"],
+      ["POST", `${ai}/pause`],
+      ["POST", `${ai}/resume`],
+      ["GET", `/export/conversation/${contactId}`],
+      ["PUT", `${contact}/notes/shared/${noteId}`, { content: "x" }],
+      ["DELETE", `${contact}/notes/shared/${noteId}`],
+      ["DELETE", `${contact}/notes/private/${noteId}`],
+      ["POST", "/contacts", { phoneNumber: "+8801711111111" }],
+      ["POST", `/conversations/${contactId}/tags`, { tagId: noteId }],
+      ["DELETE", `/conversations/${contactId}/tags/${noteId}`],
+      ["POST", `/conversations/${contactId}/notes`, { content: "x" }],
+      [
+        "PATCH",
+        `/conversations/${contactId}/notes/${noteId}`,
+        { content: "x" },
+      ],
+      ["DELETE", `/conversations/${contactId}/notes/${noteId}`],
+    ] as [string, string, unknown?][]) {
+      expect([method, path, await chat(method, path, body)]).toEqual([
+        method,
+        path,
+        403,
+      ]);
+    }
+    // Reading stays open.
+    expect(await chat("GET", `${contact}/notes/shared`)).toBe(200);
+    expect(await chat("GET", `${ai}/status`)).toBe(200);
+
+    await allow("can_send_messages");
+    expect(await chat("PATCH", contact, { customName: "New" })).toBe(200);
+    for (const [method, path, body] of writes) {
+      expect(await chat(method, path, body)).toBeLessThan(300);
+    }
+    for (const change of ["pause", "resume"]) {
+      expect(await chat("POST", `${ai}/${change}`)).toBe(200);
+    }
+
+    await allow("can_assign_contacts");
+    expect(await chat("POST", assign, toSelf)).toBe(201);
+    expect(await chat("POST", assign, { targetUserId: b.userId })).toBe(404);
+    expect(await chat("DELETE", assign)).toBe(200);
+
+    expect((await request(a, "POST", `${access}/reset`)).status).toBe(200);
+    await sql`DELETE FROM ${sql.table(`${schema}.contacts`)} WHERE id = ${contactId}`.execute(
+      db,
+    );
+  });
+
+  integrationTest("shows a limited member only their own chats", async () => {
+    const access = `/companies/${a.companyId}/members/${member.userId}/permissions`;
+    const allow = async (...keys: string[]) => {
+      const body = Object.fromEntries(
+        GRANTABLE_PERMISSIONS.map((key) => [key, keys.includes(key)]),
+      );
+      expect((await request(a, "PATCH", access, body)).status).toBe(200);
+    };
+    const tenantDb = getTenantConnection(a.companyId);
+    const connectionId = crypto.randomUUID();
+    const [mine, hidden] = ["8801788888881", "8801788888882"].map((phone) => ({
+      id: crypto.randomUUID(),
+      jid: `${phone}@s.whatsapp.net`,
+      phone_number: phone,
+      whatsapp_connection_id: connectionId,
+    }));
+    await tenantDb
+      .insertInto("whatsapp_connections")
+      .values({ id: connectionId, name: "Line", status: "pending" })
+      .execute();
+    await tenantDb.insertInto("contacts").values([mine, hidden]).execute();
+    await tenantDb
+      .insertInto("contact_assignments")
+      .values({
+        contact_id: mine.id,
+        assigned_to: member.userId,
+        assigned_by: a.userId,
+      })
+      .execute();
+    const messages = [mine, hidden].map((contact) => ({
+      id: crypto.randomUUID(),
+      message_id: crypto.randomUUID(),
+      contact_id: contact.id,
+      whatsapp_connection_id: connectionId,
+      from_me: false,
+      message_type: "text" as const,
+      content: "Hello",
+      timestamp: new Date(),
+    }));
+    await tenantDb.insertInto("messages").values(messages).execute();
+
+    // What reaches whom over realtime.
+    const sent: { type: string; channels: string[] }[] = [];
+    const providers = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      if (!/\/(broadcast|publish)$/.test(String(input))) {
+        return providers(input, init);
+      }
+      const body = JSON.parse(String(init?.body));
+      sent.push({
+        type: body.data.type,
+        channels: body.channels ?? [body.channel],
+      });
+      return Response.json({ result: {} });
+    }) as typeof fetch;
+    const channel = (session: Session) =>
+      `user:${a.companyId}:${session.userId}`;
+    const reached = (type: string) =>
+      sent
+        .splice(0)
+        .filter((event) => event.type === type)
+        .flatMap((event) => event.channels)
+        .sort();
+
+    try {
+      await allow();
+      const post = (contact: typeof mine) =>
+        handleStatusEvent({
+          companyId: a.companyId,
+          connectionId,
+          payload: {
+            statusId: crypto.randomUUID(),
+            fromJid: contact.jid,
+            caption: contact.phone_number,
+            timestamp: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+          },
+        } as unknown as StatusEvent);
+      await post(hidden);
+      expect(reached("status")).toEqual([channel(a)]);
+      await post(mine);
+      expect(reached("status")).toEqual([channel(a), channel(member)].sort());
+
+      const jids = async (session: Session) =>
+        (await request(session, "GET", "/status")).body.data
+          .map((group: Body) => group.jid)
+          .sort();
+      expect(await jids(member)).toEqual([mine.jid]);
+      expect(await jids(a)).toEqual([mine.jid, hidden.jid]);
+      const from = async (contact: typeof mine) =>
+        (await request(member, "GET", `/status/${contact.jid}`)).status;
+      expect(await from(mine)).toBe(200);
+      expect(await from(hidden)).toBe(404);
+      expect(
+        (await request(member, "GET", "/status/stats/overview")).body.data,
+      ).toEqual({
+        activeStatuses: 1,
+        contactsWithStatus: 1,
+        totalStatusesReceived: 1,
+      });
+
+      // The AI's notices name the customer.
+      await request(a, "POST", `/ai-agent/contacts/${hidden.id}/pause`);
+      expect(reached("notification:toast")).toEqual([channel(a)]);
+
+      // A QR code links a number.
+      const showQr = () =>
+        handleQREvent({
+          companyId: a.companyId,
+          connectionId,
+          payload: {
+            qrCode: "qr-secret",
+            expiresAt: new Date(Date.now() + 60_000).toISOString(),
+          },
+        } as unknown as QREvent);
+      const listedQr = async (session: Session) =>
+        (await request(session, "GET", "/whatsapp/connections")).body.data[0]
+          .qrCode;
+      await showQr();
+      expect(reached("qr")).toEqual([channel(a)]);
+      expect(await listedQr(member)).toBeNull();
+      expect(await listedQr(a)).toBe("qr-secret");
+      await allow("can_manage_connections");
+      await showQr();
+      expect(reached("qr")).toEqual([channel(a), channel(member)].sort());
+      expect(await listedQr(member)).toBe("qr-secret");
+
+      // Several messages at once: every one of them has to be theirs.
+      await allow("can_send_messages", "can_delete");
+      const batch = async (action: string, ...ids: string[]) =>
+        (
+          await request(member, "POST", `/messages/batch/${action}`, {
+            messageIds: ids,
+          })
+        ).status;
+      const [own, other] = messages.map((message) => message.id);
+      for (const action of ["star", "delete"]) {
+        expect(await batch(action, own, other)).toBe(404);
+        expect(await batch(action, own)).toBe(200);
+      }
+    } finally {
+      globalThis.fetch = providers;
+      expect((await request(a, "POST", `${access}/reset`)).status).toBe(200);
+      for (const table of ["messages", "status_updates"] as const) {
+        await tenantDb
+          .deleteFrom(table)
+          .where("whatsapp_connection_id", "=", connectionId)
+          .execute();
+      }
+      await tenantDb
+        .deleteFrom("contacts")
+        .where("id", "in", [mine.id, hidden.id])
+        .execute();
+      await tenantDb
+        .deleteFrom("whatsapp_connections")
+        .where("id", "=", connectionId)
+        .execute();
+    }
+  });
+
+  integrationTest("gives each sales permission on its own", async () => {
+    const access = `/companies/${a.companyId}/members/${member.userId}/permissions`;
+    const allow = async (...keys: string[]) => {
+      const body = Object.fromEntries(
+        GRANTABLE_PERMISSIONS.map((key) => [
+          key,
+          keys.includes(key) || key === "can_view_all_chats",
+        ]),
+      );
+      expect((await request(a, "PATCH", access, body)).status).toBe(200);
+    };
+    const status = async (name: string, ...args: unknown[]) =>
+      (await act(member, name, ...args)).status;
+    const [seen] = (await act(a, "getOrders")).body;
+    const order = (await act(a, "getOrder", seen.id)).body;
+    const edit = {
+      id: order.id,
+      orderedAt: order.orderedAt,
+      totalAmountBdt: order.totalBdt,
+      status: order.status,
+    };
+    const stages = (await act(a, "getOrderStages")).body as Body[];
+    const cancelled = stages.find((stage) => stage.status === "CANCELLED");
+
+    // Seeing products is not seeing orders or customers.
+    await allow("can_view_products");
+    expect(await status("getProducts")).toBe(200);
+    expect(await status("getOrders")).toBe(403);
+    expect(await status("getBusinesses", {})).toBe(403);
+    expect(await status("createProduct", { name: "x" })).toBe(403);
+
+    // Editing an order is no way around the permission to cancel it.
+    await allow("can_view_orders", "can_edit_orders");
+    expect(await status("updateOrder", edit)).toBe(200);
+    expect(await status("updateOrder", { ...edit, status: "CANCELLED" })).toBe(
+      403,
+    );
+    if (cancelled) {
+      expect(await status("setOrderStage", order.id, cancelled.id)).toBe(403);
+    }
+    expect(await status("cancelOrder", order.id)).toBe(403);
+    expect(await status("deleteOrder", order.id)).toBe(403);
+    expect((await act(a, "getOrder", order.id)).body.status).toBe(order.status);
+
+    // Deleting a customer is no way around the permission to delete orders.
+    await allow("can_view_customers", "can_delete_customers");
+    const customer = (await act(member, "getBusiness", order.businessId)).body;
+    expect(customer.orders).toEqual([]);
+    expect(await status("deleteBusiness", order.businessId)).toBe(403);
+    expect((await act(a, "getOrder", order.id)).status).toBe(200);
+
+    // Only the owner decides, and only about permissions that exist.
+    expect((await request(member, "PATCH", access, {})).status).toBe(403);
+    expect(
+      (await request(a, "PATCH", access, { can_manage_orders: true })).status,
+    ).toBe(400);
+    expect((await request(a, "POST", `${access}/reset`, {})).status).toBe(200);
+    expect(await status("getOrders")).toBe(200);
+  });
+
+  integrationTest(
+    "gives a moderator the daily work, not the setup",
+    async () => {
+      const team = `/companies/${a.companyId}`;
+      const path = `${team}/members/${member.userId}`;
+      const status = async (method: string, url: string, body?: unknown) =>
+        (await request(member, method, url, body)).status;
+      // Access of their own belonged to the role they leave.
+      await request(a, "PATCH", `${path}/permissions`, { can_delete: true });
+      const raised = await request(a, "PATCH", path, { role: "moderator" });
+      expect(raised.status).toBe(200);
+      const listed = (await request(a, "GET", `${team}/members`)).body
+        .data as Body[];
+      expect(listed.find((m) => m.userId === member.userId)).toMatchObject({
+        role: "moderator",
+        permissions: {},
+        effectivePermissions: ROLE_PERMISSION_PRESETS.moderator,
+      });
+
+      // The overview in numbers of orders, without the money.
+      const overview = (await act(member, "getDashboardKPIs")).body;
+      expect(overview).toMatchObject({ isAdmin: false, totalRevenue: 0 });
+      expect(overview.totalOrders).toBeGreaterThan(0);
+      expect(overview.recentOrders[0].totalBdt).toBe(0);
+      expect((await act(member, "getSalesToday")).body).toMatchObject({
+        soldTodayBdt: null,
+        dueBdt: null,
+      });
+
+      const made = await act(member, "createProduct", {
+        name: "Made by a moderator",
+        unitPriceBdt: 10,
+      });
+      expect(made.status).toBe(200);
+      expect(
+        (await act(member, "deleteProduct", made.body.productId)).status,
+      ).toBe(403);
+      // Admin-only places that used to refuse only members.
+      expect(await status("GET", "/api-tokens?all=true")).toBe(403);
+      expect(await status("GET", "/channel-apps/meta")).toBe(403);
+      expect(await status("POST", "/search/reindex", {})).toBe(403);
+
+      // Even with the team in their hands, they raise nobody above themselves.
+      await request(a, "PATCH", `${path}/permissions`, {
+        can_manage_team: true,
+        can_invite: true,
+      });
+      const other = await createUser("moderated");
+      await db
+        .insertInto("company_members")
+        .values({
+          company_id: a.companyId,
+          user_id: other.userId,
+          role: "member",
+        })
+        .execute();
+      const target = `${team}/members/${other.userId}`;
+      expect(await status("PATCH", target, { role: "admin" })).toBe(403);
+      expect(await status("PATCH", target, { role: "moderator" })).toBe(200);
+      const above = { email: "above@example.com", role: "admin" };
+      expect(await status("POST", `${team}/invitations`, above)).toBe(403);
+      // Equals cannot remove each other; the owner can.
+      expect(await status("DELETE", target)).toBe(403);
+      expect((await request(a, "DELETE", target)).status).toBe(200);
+      const lowered = await request(a, "PATCH", path, { role: "member" });
+      expect(lowered.status).toBe(200);
+    },
+  );
+
+  integrationTest(
+    "keeps access given before the permissions were split",
+    async () => {
+      const { invalidateCompanyMembership } = await import(
+        "../services/company-membership.service.js"
+      );
+      const store = async (permissions: Record<string, boolean>) => {
+        await db
+          .updateTable("company_members")
+          .set({ permissions: permissions as never })
+          .where("user_id", "=", member.userId)
+          .execute();
+        invalidateCompanyMembership(a.companyId);
+      };
+      await store({ can_manage_products: true });
+      const made = await act(member, "createProduct", {
+        name: "Former access",
+        unitPriceBdt: 10,
+      });
+      expect(made.status).toBe(200);
+      expect(
+        (await act(member, "deleteProduct", made.body.productId)).status,
+      ).toBe(403);
+      await store({});
+      expect((await act(member, "createProduct", { name: "x" })).status).toBe(
+        403,
+      );
+    },
+  );
 
   integrationTest(
     "imports a sheet once, however often it is sent",
@@ -443,10 +1045,12 @@ describe("sales module", () => {
       UPDATE ${sql.table(`${getSchemaName(b.companyId)}.sales_courier_configs`)}
       SET last_auto_sync_at = NULL
     `.execute(db);
-    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    // Counted from the daily run, so these never reach the next day's run.
+    const slot = latestSyncSlot(new Date()).getTime();
+    const later = (minutes: number) => new Date(slot + minutes * 60_000);
     provider.acceptsKeys = false;
-    expect(await runScheduledCourierSync(b.companyId)).toBe(true);
-    expect(await runScheduledCourierSync(b.companyId)).toBe(false);
+    expect(await runScheduledCourierSync(b.companyId, later(0))).toBe(true);
+    expect(await runScheduledCourierSync(b.companyId, later(1))).toBe(false);
     provider.acceptsKeys = true;
     provider.deliveryStatus = "in_review";
     expect(await runScheduledCourierSync(b.companyId, later(31))).toBe(true);

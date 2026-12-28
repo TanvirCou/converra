@@ -12,6 +12,7 @@ import {
   likeTerm,
   normalizePhone,
   num,
+  requireAlso,
   reserveQuota,
   type SalesContext,
   type SalesDb,
@@ -136,15 +137,18 @@ export async function getBusiness(ctx: SalesContext, id: string) {
     .where("id", "=", id)
     .executeTakeFirst();
   if (!business) return null;
-  const orders = await ctx.db
-    .selectFrom("salesOrders as o")
-    .leftJoin(paidTotals(ctx.db).as("paid"), "paid.orderId", "o.id")
-    .selectAll("o")
-    .select("paid.paidBdt")
-    .where("o.businessId", "=", id)
-    .orderBy("o.orderedAt", (ob) => ob.desc().nullsLast())
-    .orderBy("o.createdAt", "desc")
-    .execute();
+  const seesOrders = ctx.permissions?.can_view_orders ?? true;
+  const orders = !seesOrders
+    ? []
+    : await ctx.db
+        .selectFrom("salesOrders as o")
+        .leftJoin(paidTotals(ctx.db).as("paid"), "paid.orderId", "o.id")
+        .selectAll("o")
+        .select("paid.paidBdt")
+        .where("o.businessId", "=", id)
+        .orderBy("o.orderedAt", (ob) => ob.desc().nullsLast())
+        .orderBy("o.createdAt", "desc")
+        .execute();
   const stages = await listStages(ctx.db);
   const items = orders.length
     ? await ctx.db
@@ -603,6 +607,13 @@ export async function bulkDeleteBusinesses(ctx: SalesContext, ids: string[]) {
       .select("id")
       .where("businessId", "in", ids)
       .execute();
+    if (orders.length > 0) {
+      requireAlso(
+        ctx,
+        "can_delete_orders",
+        "Deleting a customer deletes their orders too, which you may not do. Archive the customer instead.",
+      );
+    }
     await settleStock(
       trx,
       ctx.userId,

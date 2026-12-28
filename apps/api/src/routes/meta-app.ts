@@ -4,6 +4,7 @@
  * secret is never sent back, only its last four characters.
  */
 
+import { isAdminRole } from "@converra/shared";
 import type { TenantDatabase } from "@converra/database";
 import { Hono } from "hono";
 import type { Kysely } from "kysely";
@@ -183,7 +184,7 @@ metaAppRoutes.use("/*", tenantMiddleware());
 
 metaAppRoutes.get("/", async (c) => {
   const { companyId, role } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   if (!canStoreChannelCredentials()) {
     return successData(c, {
       configured: false as const,
@@ -210,7 +211,7 @@ metaAppRoutes.get("/", async (c) => {
 
 metaAppRoutes.put("/", zValidator("json", saveSchema), async (c) => {
   const { companyId, role, user } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   if (!canStoreChannelCredentials()) {
     return c.json({ error: NO_KEYRING_ERROR }, 503);
   }
@@ -249,7 +250,7 @@ metaAppRoutes.put("/", zValidator("json", saveSchema), async (c) => {
 
 metaAppRoutes.post("/check", zValidator("json", checkSchema), async (c) => {
   const { companyId, role } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   const body = c.req.valid("json");
   let appId = body.appId;
   let appSecret = body.appSecret;
@@ -270,7 +271,7 @@ metaAppRoutes.post("/check", zValidator("json", checkSchema), async (c) => {
 
 metaAppRoutes.delete("/", async (c) => {
   const { companyId, role, user, tenantDb } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   // Removing the app would strand connected Pages: their webhooks would point
   // at a URL that no longer exists and their replies could not be signed.
   const activePages = await tenantDb
@@ -305,7 +306,7 @@ metaAppRoutes.delete("/", async (c) => {
 /** Step 1: the Facebook login link, with a signed state. */
 metaAppRoutes.post("/pages/login-url", async (c) => {
   const { companyId, role, user, tenantDb } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   const channel =
     c.req.query("channel") === "instagram" ? "instagram" : "messenger";
   if (!canStoreChannelCredentials()) {
@@ -332,7 +333,7 @@ metaAppRoutes.post(
   zValidator("json", exchangeSchema),
   async (c) => {
     const { companyId, role, user, tenantDb } = getRouteContext(c);
-    if (role === "member") return forbidden(c);
+    if (!isAdminRole(role)) return forbidden(c);
     const body = c.req.valid("json");
     if (!verifyOAuthState(body.state, { companyId, userId: user.id })) {
       return c.json(
@@ -374,7 +375,7 @@ metaAppRoutes.post(
   zValidator("json", connectSchema),
   async (c) => {
     const { companyId, role, user, tenantDb } = getRouteContext(c);
-    if (role === "member") return forbidden(c);
+    if (!isAdminRole(role)) return forbidden(c);
     const reason = await pagesUnavailableReason(companyId, tenantDb);
     if (reason) return c.json({ error: reason }, 409);
     const settings = await getMetaAppSettings(companyId);

@@ -119,7 +119,7 @@ async function loadCompanyMembers(
   return members.map((member) => ({
     userId: member.user_id,
     permissions: getEffectivePermissions(
-      member.role as "owner" | "admin" | "member",
+      member.role as "owner" | "admin" | "moderator" | "member",
       (member.permissions ?? {}) as Partial<MemberPermissions>,
     ),
   }));

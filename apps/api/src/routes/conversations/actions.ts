@@ -1,19 +1,20 @@
-import { zValidator } from "../../lib/validator.js";
-import { isChannel, isChannelProvider } from "@converra/shared";
 import { createHash } from "node:crypto";
+import { isChannel, isChannelProvider } from "@converra/shared";
 import { Hono } from "hono";
 import { z } from "zod";
 import { resolveAdapterCapabilities } from "../../channel-spine/application/adapter-registry.js";
 import { channelAdapterRegistry } from "../../channel-spine/registry.js";
 import { badRequest, conflict, notFound } from "../../lib/errors.js";
 import { successData } from "../../lib/response.js";
+import { zValidator } from "../../lib/validator.js";
 import { getRouteContext } from "../../middleware/context.js";
 import { requireMessageSendPermission } from "../../middleware/message-send-policy.js";
-import { isChannelSpineTenantReady } from "../../services/channel-spine-readiness.service.js";
+import { auditDeletedMessages } from "../../services/access-audit.service.js";
 import {
   getChannelSpineWorkspaceAuthority,
   isChannelProviderEnabled,
 } from "../../services/channel-spine-authority.service.js";
+import { isChannelSpineTenantReady } from "../../services/channel-spine-readiness.service.js";
 import { requireSendAccess } from "../../services/send-access.service.js";
 
 const actionSchema = z
@@ -166,6 +167,9 @@ neutralActionRoutes.post(
         .returning("id")
         .executeTakeFirstOrThrow();
     });
+    if (body.operation === "delete") {
+      await auditDeletedMessages(c, [body.messageId]);
+    }
     return successData(c, { intentId: intent.id, status: "pending" }, 202);
   },
 );

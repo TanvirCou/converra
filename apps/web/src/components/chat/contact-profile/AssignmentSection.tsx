@@ -214,7 +214,7 @@ export function AssignmentSection({ contact }: AssignmentSectionProps) {
               </button>
             )}
           </div>
-        ) : !contact.assignment ? (
+        ) : !contact.assignment && can("can_send_messages") ? (
           <Button
             size="sm"
             onClick={() => void handleAssignToMe()}

@@ -27,7 +27,7 @@ export function DraftBanner({
     queryFn: () =>
       salesQuery<{ draft: OrderDraft | null }>("getContactDraft", contactId),
     enabled:
-      can("can_manage_orders") &&
+      can("can_add_orders") &&
       Boolean(subscription?.features.includes("sales")),
     staleTime: 0,
     // Realtime announces changes; this covers a lost connection.

@@ -39,8 +39,12 @@ export default function ProductListClient({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const canManageProducts = hasPermission(userPermissions, "canManageProducts");
+  const canAddProduct = hasPermission(userPermissions, "canAddProduct");
+  const canEditProduct = hasPermission(userPermissions, "canEditProduct");
+  const canSetAvailable = hasPermission(userPermissions, "canSetAvailable");
   const canDeleteProduct = hasPermission(userPermissions, "canDeleteProduct");
+  const hasActions = (product: { isActive: boolean }) =>
+    canEditProduct || canDeleteProduct || (canSetAvailable && product.isActive);
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
 
   useEffect(() => {
@@ -301,7 +305,7 @@ export default function ProductListClient({
             {showArchived ? "Showing Archived" : "Show Archived"}
           </button>
 
-          {canManageProducts && (
+          {canAddProduct && (
             <button
               onClick={openAddModal}
               className="px-4 py-2.5 brand-fill text-white rounded-lg text-sm font-semibold shadow-sm transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer"
@@ -427,7 +431,7 @@ export default function ProductListClient({
                     </span>
                   </td>
                   <td className="px-5 py-3.5 w-16 text-right whitespace-nowrap">
-                    {canManageProducts ? (
+                    {hasActions(p) ? (
                       <button
                         type="button"
                         onClick={(e) => handleToggleActionMenu(e, p)}
@@ -520,8 +524,9 @@ export default function ProductListClient({
               </div>
 
               {/* Actions */}
-              {canManageProducts && (
+              {hasActions(p) && (
                 <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                  {canEditProduct && (
                   <button
                     type="button"
                     onClick={() => openEditModal(p)}
@@ -530,6 +535,7 @@ export default function ProductListClient({
                     <Edit className="w-3.5 h-3.5" />
                     <span>Edit Product</span>
                   </button>
+                  )}
 
                   <button
                     type="button"
@@ -802,6 +808,7 @@ export default function ProductListClient({
           className="w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl py-1 animate-fade-in divide-y divide-slate-100 dark:divide-slate-800/80"
           onClick={(e) => e.stopPropagation()}
         >
+          {canEditProduct && (
           <div className="py-1">
             <button
               type="button"
@@ -817,9 +824,10 @@ export default function ProductListClient({
               <span>Edit Product</span>
             </button>
           </div>
+          )}
 
           <div className="py-1">
-            {openActionProduct.isActive && (
+            {canSetAvailable && openActionProduct.isActive && (
               <button
                 type="button"
                 onClick={() => {
@@ -835,7 +843,7 @@ export default function ProductListClient({
               </button>
             )}
 
-            {openActionProduct.isActive ? (
+            {canEditProduct && (openActionProduct.isActive ? (
               <button
                 type="button"
                 onClick={() => {
@@ -863,7 +871,7 @@ export default function ProductListClient({
                 <RotateCcw className="w-3.5 h-3.5 text-brand-600 dark:text-brand-300" />
                 <span>Restore</span>
               </button>
-            )}
+            ))}
 
             {canDeleteProduct && (
               <button

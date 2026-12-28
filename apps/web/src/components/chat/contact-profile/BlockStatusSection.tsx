@@ -3,6 +3,7 @@ import { Ban, CheckCircle } from "lucide-react";
 import { RightPanelSection } from "@/components/layout/right-panel";
 import { Button } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { useBlockContact } from "@/hooks/useContact";
 import type { ContactData } from "./types";
 import { useTranslation } from "react-i18next";
@@ -17,6 +18,7 @@ interface BlockStatusSectionProps {
  */
 export function BlockStatusSection({ contact }: BlockStatusSectionProps) {
   const { t } = useTranslation();
+  const canChange = useWorkspace().can("can_send_messages");
 
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const blockContact = useBlockContact();
@@ -65,16 +67,18 @@ export function BlockStatusSection({ contact }: BlockStatusSectionProps) {
                   </p>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleUnblock}
-                disabled={blockContact.isPending}
-                className="text-brand-600 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:border-brand-400/50 dark:hover:bg-brand-400/10 dark:hover:text-brand-300"
-              >
-                <CheckCircle className="mr-1 h-4 w-4" />
-                Unblock
-              </Button>
+              {canChange && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleUnblock}
+                  disabled={blockContact.isPending}
+                  className="text-brand-600 hover:bg-brand-50 hover:text-brand-600 dark:text-brand-400 dark:border-brand-400/50 dark:hover:bg-brand-400/10 dark:hover:text-brand-300"
+                >
+                  <CheckCircle className="mr-1 h-4 w-4" />
+                  Unblock
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -92,16 +96,18 @@ export function BlockStatusSection({ contact }: BlockStatusSectionProps) {
                   </p>
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleBlock}
-                disabled={blockContact.isPending}
-                className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:border-red-400/50 dark:hover:bg-red-400/10 dark:hover:text-red-300"
-              >
-                <Ban className="mr-1 h-4 w-4" />
-                Block
-              </Button>
+              {canChange && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleBlock}
+                  disabled={blockContact.isPending}
+                  className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:border-red-400/50 dark:hover:bg-red-400/10 dark:hover:text-red-300"
+                >
+                  <Ban className="mr-1 h-4 w-4" />
+                  Block
+                </Button>
+              )}
             </>
           )}
         </div>

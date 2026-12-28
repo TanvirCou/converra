@@ -7,7 +7,7 @@ import * as chatOrders from "./chat-order.service.js";
 import type { SalesContext } from "./context.js";
 import * as courier from "./courier.service.js";
 import * as booking from "./courier-booking.service.js";
-import { getDashboardKPIs } from "./dashboard.service.js";
+import { getDashboardKPIs, getSalesToday } from "./dashboard.service.js";
 import * as importer from "./import.service.js";
 import * as map from "./map.service.js";
 import * as mapSettings from "./map-settings.service.js";
@@ -186,10 +186,13 @@ const password = z.string().min(1, "Enter your account password.").max(200);
 
 // ── Registry ────────────────────────────────────────────────────────────────
 
+type Needed = keyof MemberPermissions | (keyof MemberPermissions)[];
+
 export interface SalesAction {
   /** A write also needs a live subscription. */
   write: boolean;
-  permission: keyof MemberPermissions;
+  /** Any one of a list is enough. */
+  permission: Needed;
   feature: PlanFeature;
   args: z.ZodTuple;
   /** The last argument carries the member's password, checked before running. */
@@ -201,7 +204,7 @@ type Options = Partial<Pick<SalesAction, "feature" | "confirmsPassword">>;
 
 function define(write: boolean) {
   return <T extends [] | [z.ZodTypeAny, ...z.ZodTypeAny[]]>(
-    permission: keyof MemberPermissions,
+    permission: Needed,
     args: T,
     run: (
       ctx: SalesContext,
@@ -228,92 +231,88 @@ const couriers = { feature: "courier" } as const;
 export const salesActions: Record<string, SalesAction> = {
   // Businesses
   getBusinesses: read(
-    "can_view_sales",
+    "can_view_customers",
     [maybe(z.object({ ...filters, isActive: maybe(z.boolean()) }))],
     businesses.getBusinesses,
   ),
-  getBusiness: read("can_view_sales", [id], businesses.getBusiness),
+  getBusiness: read("can_view_customers", [id], businesses.getBusiness),
   getBusinessFilterOptions: read(
-    "can_view_sales",
+    "can_view_customers",
     [],
     businesses.getBusinessFilterOptions,
   ),
   geocodeAddressAction: read(
-    "can_manage_businesses",
+    ["can_add_customers", "can_edit_customers"],
     [short, long],
     businesses.geocodeAddressAction,
   ),
   searchAddressAutocomplete: read(
-    "can_manage_businesses",
+    ["can_add_customers", "can_edit_customers"],
     [long, maybe(z.boolean())],
     businesses.searchAddressAutocomplete,
   ),
   createBusiness: write(
-    "can_manage_businesses",
+    "can_add_customers",
     [business],
     businesses.createBusiness,
   ),
   updateBusiness: write(
-    "can_manage_businesses",
+    "can_edit_customers",
     [id, business],
     businesses.updateBusiness,
   ),
   archiveBusiness: write(
-    "can_manage_businesses",
+    "can_edit_customers",
     [id],
     businesses.archiveBusiness,
   ),
   restoreBusiness: write(
-    "can_manage_businesses",
+    "can_edit_customers",
     [id],
     businesses.restoreBusiness,
   ),
-  deleteBusiness: write("can_delete_sales", [id], (ctx, businessId) =>
+  deleteBusiness: write("can_delete_customers", [id], (ctx, businessId) =>
     businesses.bulkDeleteBusinesses(ctx, [businessId]),
   ),
   bulkDeleteBusinesses: write(
-    "can_delete_sales",
+    "can_delete_customers",
     [ids],
     businesses.bulkDeleteBusinesses,
   ),
 
   // Products
   getProducts: read(
-    "can_view_sales",
+    "can_view_products",
     [maybe(z.object({ q: maybe(short), isActive: maybe(z.boolean()) }))],
     products.getProducts,
   ),
-  createProduct: write(
-    "can_manage_products",
-    [product],
-    products.createProduct,
-  ),
+  createProduct: write("can_add_products", [product], products.createProduct),
   updateProduct: write(
-    "can_manage_products",
+    "can_edit_products",
     [id, product],
     products.updateProduct,
   ),
   setProductAvailable: write(
-    "can_manage_products",
+    ["can_edit_products", "can_change_stock"],
     [id, z.boolean()],
     products.setProductAvailable,
   ),
-  archiveProduct: write("can_manage_products", [id], products.archiveProduct),
-  restoreProduct: write("can_manage_products", [id], products.restoreProduct),
-  deleteProduct: write("can_delete_sales", [id], (ctx, productId) =>
+  archiveProduct: write("can_edit_products", [id], products.archiveProduct),
+  restoreProduct: write("can_edit_products", [id], products.restoreProduct),
+  deleteProduct: write("can_delete_products", [id], (ctx, productId) =>
     products.bulkDeleteProducts(ctx, [productId]),
   ),
   bulkDeleteProducts: write(
-    "can_delete_sales",
+    "can_delete_products",
     [ids],
     products.bulkDeleteProducts,
   ),
 
   // Stock
-  getStock: read("can_view_sales", [], stock.getStock),
-  getStockHistory: read("can_view_sales", [id], stock.getStockHistory),
+  getStock: read("can_view_products", [], stock.getStock),
+  getStockHistory: read("can_view_products", [id], stock.getStockHistory),
   changeStock: write(
-    "can_manage_products",
+    "can_change_stock",
     [
       z.object({
         id,
@@ -326,14 +325,14 @@ export const salesActions: Record<string, SalesAction> = {
     stock.changeStock,
   ),
   setLowStock: write(
-    "can_manage_products",
+    "can_change_stock",
     [id, maybe(z.number().min(0).max(999_999_999))],
     stock.setLowStock,
   ),
-  stopCounting: write("can_manage_products", [id], stock.stopCounting),
+  stopCounting: write("can_change_stock", [id], stock.stopCounting),
 
   // Riders
-  getDeliveries: read("can_manage_orders", [], riders.getDeliveries),
+  getDeliveries: read("can_deliver_orders", [], riders.getDeliveries),
   saveRider: write(
     "can_manage_connections",
     [
@@ -356,13 +355,13 @@ export const salesActions: Record<string, SalesAction> = {
     riders.createRiderLink,
   ),
   receiveRiderCash: write(
-    "can_manage_orders",
+    "can_take_payments",
     [id, money],
     riders.receiveRiderCash,
   ),
-  assignRider: write("can_manage_orders", [id, maybe(id)], riders.assignRider),
+  assignRider: write("can_deliver_orders", [id, maybe(id)], riders.assignRider),
   updateDelivery: write(
-    "can_manage_orders",
+    "can_deliver_orders",
     [
       id,
       z.discriminatedUnion("step", [
@@ -376,7 +375,7 @@ export const salesActions: Record<string, SalesAction> = {
 
   // Orders
   getOrders: read(
-    "can_view_sales",
+    "can_view_orders",
     [
       maybe(
         z.object({
@@ -388,9 +387,9 @@ export const salesActions: Record<string, SalesAction> = {
     ],
     orders.getOrders,
   ),
-  getOrder: read("can_view_sales", [id], orders.getOrder),
+  getOrder: read("can_view_orders", [id], orders.getOrder),
   createOrder: write(
-    "can_manage_orders",
+    "can_add_orders",
     [
       z.object({
         businessId: id,
@@ -405,7 +404,7 @@ export const salesActions: Record<string, SalesAction> = {
     orders.createOrder,
   ),
   updateOrder: write(
-    "can_manage_orders",
+    "can_edit_orders",
     [
       z.object({
         id,
@@ -420,15 +419,15 @@ export const salesActions: Record<string, SalesAction> = {
     ],
     orders.updateOrder,
   ),
-  cancelOrder: write("can_manage_orders", [id], orders.cancelOrder),
-  deleteOrder: write("can_delete_sales", [id], (ctx, orderId) =>
+  cancelOrder: write("can_cancel_orders", [id], orders.cancelOrder),
+  deleteOrder: write("can_delete_orders", [id], (ctx, orderId) =>
     orders.bulkDeleteOrders(ctx, [orderId]),
   ),
-  bulkDeleteOrders: write("can_delete_sales", [ids], orders.bulkDeleteOrders),
+  bulkDeleteOrders: write("can_delete_orders", [ids], orders.bulkDeleteOrders),
 
   // Order steps
   recordPayment: write(
-    "can_manage_orders",
+    "can_take_payments",
     [
       z.object({
         ...payment,
@@ -441,18 +440,22 @@ export const salesActions: Record<string, SalesAction> = {
     payments.recordPayment,
   ),
   receiveCustomerPayment: write(
-    "can_manage_orders",
+    "can_take_payments",
     [id, z.object({ ...payment, id, note: maybe(short) })],
     payments.receiveCustomerPayment,
   ),
-  voidPayment: write("can_delete_sales", [id], payments.voidPayment),
-  issueInvoice: write("can_manage_orders", [id], payments.issueInvoice),
+  voidPayment: write("can_void_payments", [id], payments.voidPayment),
+  issueInvoice: write(
+    ["can_add_orders", "can_edit_orders", "can_take_payments"],
+    [id],
+    payments.issueInvoice,
+  ),
   getPaymentsOverview: read(
     "can_view_revenue",
     [z.enum(["today", "week", "month"])],
     payments.getPaymentsOverview,
   ),
-  getOrderBoard: read("can_view_sales", [], orders.getOrderBoard),
+  getOrderBoard: read("can_view_orders", [], orders.getOrderBoard),
   getSalesSettings: read("can_view_sales", [], settings.getSalesSettings),
   saveSalesSettings: write(
     "can_manage_connections",
@@ -482,7 +485,7 @@ export const salesActions: Record<string, SalesAction> = {
     settings.saveSalesSettings,
   ),
   getOrderStages: read("can_view_sales", [], stages.getOrderStages),
-  setOrderStage: write("can_manage_orders", [id, id], stages.setOrderStage),
+  setOrderStage: write("can_edit_orders", [id, id], stages.setOrderStage),
   saveOrderStages: write(
     "can_manage_connections",
     [
@@ -503,17 +506,18 @@ export const salesActions: Record<string, SalesAction> = {
     stages.saveOrderStages,
   ),
 
-  getDashboardKPIs: read("can_view_sales", [], getDashboardKPIs),
+  getDashboardKPIs: read("can_view_sales_overview", [], getDashboardKPIs),
+  getSalesToday: read("can_view_sales_overview", [], getSalesToday),
 
   // Maps
   getMapClientConfig: read(
-    "can_view_sales",
+    "can_view_customers",
     [],
     mapSettings.getMapClientConfig,
     maps,
   ),
   getMapBusinesses: read(
-    "can_view_sales",
+    "can_view_customers",
     [
       maybe(
         z.object({
@@ -526,7 +530,7 @@ export const salesActions: Record<string, SalesAction> = {
     maps,
   ),
   fetchLiveRestaurantProspects: read(
-    "can_view_sales",
+    "can_view_customers",
     [
       z.object({
         lat: latitude,
@@ -538,13 +542,13 @@ export const salesActions: Record<string, SalesAction> = {
     maps,
   ),
   searchLivePlacesAcrossBD: read(
-    "can_view_sales",
+    "can_view_customers",
     [short],
     map.searchLivePlacesAcrossBD,
     maps,
   ),
   calculateGeoapifyRoute: read(
-    "can_view_sales",
+    "can_view_customers",
     [
       z.object({
         originLat: latitude,
@@ -558,7 +562,7 @@ export const salesActions: Record<string, SalesAction> = {
     maps,
   ),
   convertProspectToClient: write(
-    "can_manage_businesses",
+    "can_add_customers",
     [
       z.object({
         name: short.trim().min(1),
@@ -640,13 +644,13 @@ export const salesActions: Record<string, SalesAction> = {
 
   // Courier
   getCourierReady: read(
-    "can_manage_orders",
+    "can_deliver_orders",
     [],
     booking.getCourierReady,
     couriers,
   ),
   bookCourier: write(
-    "can_manage_orders",
+    "can_deliver_orders",
     [
       id,
       maybe(
@@ -664,7 +668,7 @@ export const salesActions: Record<string, SalesAction> = {
     couriers,
   ),
   // Also for a workspace whose plan no longer has couriers.
-  releaseCourier: write("can_manage_orders", [id], booking.releaseCourier),
+  releaseCourier: write("can_deliver_orders", [id], booking.releaseCourier),
   getCourierConfig: read(
     "can_manage_connections",
     [],
@@ -713,7 +717,7 @@ export const salesActions: Record<string, SalesAction> = {
     couriers,
   ),
   syncSteadfastOrders: write(
-    "can_manage_orders",
+    "can_deliver_orders",
     [],
     courier.syncSteadfastOrders,
     couriers,
@@ -730,17 +734,17 @@ export const salesActions: Record<string, SalesAction> = {
 
   // Orders taken in a chat
   getChatOrderStart: read(
-    "can_manage_orders",
+    "can_add_orders",
     [maybe(id), maybe(id)],
     chatOrders.getChatOrderStart,
   ),
   searchOrderAddress: read(
-    "can_manage_orders",
+    "can_add_orders",
     [long],
     businesses.searchAddressAutocomplete,
   ),
   createChatOrder: write(
-    "can_manage_orders",
+    "can_add_orders",
     [
       z.object({
         id,
@@ -767,25 +771,29 @@ export const salesActions: Record<string, SalesAction> = {
     ],
     chatOrders.createChatOrder,
   ),
-  getOrderDrafts: read("can_manage_orders", [], drafts.getOrderDrafts),
-  getContactDraft: read("can_manage_orders", [id], drafts.getContactDraft),
+  getOrderDrafts: read("can_add_orders", [], drafts.getOrderDrafts),
+  getContactDraft: read("can_add_orders", [id], drafts.getContactDraft),
   rejectOrderDraft: write(
-    "can_manage_orders",
+    "can_add_orders",
     [id, maybe(short)],
     drafts.rejectOrderDraft,
   ),
 
   // Chat
-  getContactSales: read("can_view_sales", [id], chat.getContactSales),
-  getBusinessChat: read("can_view_sales", [id], chat.getBusinessChat),
+  getContactSales: read(
+    ["can_view_customers", "can_view_orders"],
+    [id],
+    chat.getContactSales,
+  ),
+  getBusinessChat: read("can_view_customers", [id], chat.getBusinessChat),
   linkBusinessToContact: write(
-    "can_manage_businesses",
+    "can_edit_customers",
     [id, id],
     chat.linkBusinessToContact,
   ),
-  unlinkContact: write("can_manage_businesses", [id], chat.unlinkContact),
+  unlinkContact: write("can_edit_customers", [id], chat.unlinkContact),
   createBusinessFromContact: write(
-    "can_manage_businesses",
+    "can_add_customers",
     [id, maybe(short)],
     chat.createBusinessFromContact,
   ),

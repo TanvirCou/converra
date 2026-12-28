@@ -4,13 +4,17 @@
  * Handles permission listing, member permissions, and permission management.
  */
 
-import { zValidator } from "../../lib/validator.js";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { successData, successWithMessage } from "../../lib/response.js";
 import { updateMemberPermissionsSchema } from "../../lib/schemas/index.js";
+import { zValidator } from "../../lib/validator.js";
 import { authMiddleware } from "../../middleware/auth.js";
 import { requirePermission, tenantFromParam } from "../../middleware/tenant.js";
+import {
+  auditAccessChange,
+  getMemberAccess,
+} from "../../services/access-audit.service.js";
 import * as companyService from "../../services/company.service.js";
 import {
   getEffectivePermissions,
@@ -92,11 +96,13 @@ permissionRoutes.patch(
     const newPermissions = c.req.valid("json");
 
     try {
+      const before = await getMemberAccess(companyId, userId);
       const effectivePermissions = await updateMemberPermissions(
         companyId,
         userId,
         newPermissions,
       );
+      await auditAccessChange(c, userId, before, effectivePermissions);
       return successWithMessage(c, "Permissions updated successfully", {
         effectivePermissions,
       });
@@ -127,10 +133,12 @@ permissionRoutes.post(
     const userId = c.req.param("userId")!;
 
     try {
+      const before = await getMemberAccess(companyId, userId);
       const effectivePermissions = await resetMemberPermissions(
         companyId,
         userId,
       );
+      await auditAccessChange(c, userId, before, effectivePermissions);
       return successWithMessage(c, "Permissions reset to role defaults", {
         effectivePermissions,
       });

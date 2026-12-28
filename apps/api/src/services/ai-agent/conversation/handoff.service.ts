@@ -10,7 +10,6 @@ import {
   buildCommandSubject,
   buildSendMessageCommand,
 } from "../../../lib/nats/index.js";
-import { broadcastToCompany } from "../../../lib/realtime.js";
 import { enqueueCommand } from "../../command-outbox.service.js";
 import { broadcastToContactViewers } from "../../message-broadcast.service.js";
 import { getTenantConnection } from "../../tenant.service.js";
@@ -762,13 +761,18 @@ export class HandoffService {
         ? `${displayName} (${contactId}): Unhappy customer / complaint detected. AI paused.`
         : `${displayName} (${contactId}): Customer requested human agent. AI paused.`;
 
-      await broadcastToCompany(companyId, "notification:toast", {
-        type: isComplaint ? "error" : "warning",
-        title,
-        message,
-        actionUrl: `/chat?contact=${contactId}`,
-        actionLabel: "View Chat",
-      });
+      await broadcastToContactViewers(
+        companyId,
+        contactId,
+        "notification:toast",
+        {
+          type: isComplaint ? "error" : "warning",
+          title,
+          message,
+          actionUrl: `/chat?contact=${contactId}`,
+          actionLabel: "View Chat",
+        },
+      );
     } catch (err) {
       logger.warn(
         { err: formatError(err), companyId, contactId },
@@ -958,13 +962,18 @@ export class HandoffService {
     });
 
     // Broadcast toast notification
-    await broadcastToCompany(companyId, "notification:toast", {
-      type: "warning",
-      title: "AI Paused",
-      message: `AI assistant paused for contact ${contactId}.`,
-      actionUrl: `/chat?contact=${contactId}`,
-      actionLabel: "View Chat",
-    });
+    await broadcastToContactViewers(
+      companyId,
+      contactId,
+      "notification:toast",
+      {
+        type: "warning",
+        title: "AI Paused",
+        message: `AI assistant paused for contact ${contactId}.`,
+        actionUrl: `/chat?contact=${contactId}`,
+        actionLabel: "View Chat",
+      },
+    );
 
     return { success: true, isPaused: true, tags };
   }
@@ -1038,13 +1047,18 @@ export class HandoffService {
     });
 
     // Broadcast toast notification
-    await broadcastToCompany(companyId, "notification:toast", {
-      type: "info",
-      title: "AI Resumed",
-      message: `AI assistant resumed for contact ${contactId}.`,
-      actionUrl: `/chat?contact=${contactId}`,
-      actionLabel: "View Chat",
-    });
+    await broadcastToContactViewers(
+      companyId,
+      contactId,
+      "notification:toast",
+      {
+        type: "info",
+        title: "AI Resumed",
+        message: `AI assistant resumed for contact ${contactId}.`,
+        actionUrl: `/chat?contact=${contactId}`,
+        actionLabel: "View Chat",
+      },
+    );
 
     return { success: true, isPaused: false, tags };
   }

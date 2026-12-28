@@ -1,3 +1,4 @@
+import { isAdminRole } from "@converra/shared";
 import { zValidator } from "../../lib/validator.js";
 import { getContactDisplayName } from "@converra/shared";
 import { Hono } from "hono";
@@ -37,7 +38,7 @@ mergeRoutes.get("/:id/merge-suggestions", async (c) => {
   // These routes are mounted ahead of the contact-visibility middleware, so
   // they carry their own gate. Suggestions name contacts a member may not be
   // allowed to see, so they stay with the roles that can act on them.
-  if (role === "member") {
+  if (!isAdminRole(role)) {
     return c.json({ error: "Forbidden" }, 403);
   }
   return successData(
@@ -48,7 +49,7 @@ mergeRoutes.get("/:id/merge-suggestions", async (c) => {
 
 mergeRoutes.post("/:id/merge", zValidator("json", mergeSchema), async (c) => {
   const { tenantDb, user, companyId, role } = getRouteContext(c);
-  if (role === "member") {
+  if (!isAdminRole(role)) {
     return c.json({ error: "Forbidden" }, 403);
   }
   // The RFC blocks executing merges until inbox workflow ownership is
@@ -89,7 +90,7 @@ mergeRoutes.post("/:id/merge", zValidator("json", mergeSchema), async (c) => {
  */
 mergeRoutes.get("/:id/merge-history", async (c) => {
   const { tenantDb, role } = getRouteContext(c);
-  if (role === "member") {
+  if (!isAdminRole(role)) {
     return c.json({ error: "Forbidden" }, 403);
   }
   // The profile panel is opened with whatever id the chat list used, which is
@@ -117,7 +118,7 @@ mergeRoutes.post(
   zValidator("json", unmergeSchema),
   async (c) => {
     const { tenantDb, user, companyId, role } = getRouteContext(c);
-    if (role === "member") {
+    if (!isAdminRole(role)) {
       return c.json({ error: "Forbidden" }, 403);
     }
     // Same gate as executing a merge: a workspace that may not merge must not

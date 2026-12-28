@@ -213,7 +213,7 @@ function Dues({
                   </span>
                 )}
               </div>
-              {can("can_manage_orders") && customer.dueBdt > 0 && (
+              {can("can_take_payments") && customer.dueBdt > 0 && (
                 <Button
                   size="sm"
                   variant="outline"

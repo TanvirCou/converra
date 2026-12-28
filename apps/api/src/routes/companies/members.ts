@@ -4,23 +4,24 @@
  * Handles member listing, role updates, and member removal.
  */
 
-import { zValidator } from "../../lib/validator.js";
 import type { CompanyMember } from "@converra/shared";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { createPaginationMeta } from "../../lib/route-helpers.js";
 import {
   successData,
   successMessage,
   successPaginated,
 } from "../../lib/response.js";
+import { createPaginationMeta } from "../../lib/route-helpers.js";
 import {
   listCompanyMembersQuerySchema,
   updateMemberRoleSchema,
 } from "../../lib/schemas/index.js";
+import { zValidator } from "../../lib/validator.js";
 import { authMiddleware } from "../../middleware/auth.js";
 import { requirePermission, tenantFromParam } from "../../middleware/tenant.js";
+import { auditMember } from "../../services/access-audit.service.js";
 import * as companyService from "../../services/company.service.js";
 import {
   getEffectivePermissions,
@@ -141,7 +142,16 @@ memberRoutes.post(
     const currentUser = c.get("user");
     const { userId } = c.req.valid("json");
     try {
+      const oldRole = await companyService.getMemberRole(companyId, userId);
       await companyService.transferOwnership(companyId, currentUser.id, userId);
+      await auditMember(c, "member.role_changed", userId, {
+        oldRole,
+        newRole: "owner",
+      });
+      await auditMember(c, "member.role_changed", currentUser.id, {
+        oldRole: "owner",
+        newRole: "admin",
+      });
       return successMessage(c, "Workspace ownership transferred successfully");
     } catch (error) {
       if (error instanceof companyService.InsufficientPermissionsError) {
@@ -166,6 +176,9 @@ memberRoutes.post(
       });
     }
     await companyService.removeMember(companyId, currentUser.id);
+    await auditMember(c, "member.left", currentUser.id, {
+      role: c.get("companyRole"),
+    });
     return successMessage(c, "You left the workspace successfully");
   },
 );
@@ -196,11 +209,22 @@ memberRoutes.patch(
           "change a member at or above your role",
         );
       }
+      if (!companyService.canInviteRole(actorRole, role)) {
+        throw new companyService.InsufficientPermissionsError(
+          "give a role above your own",
+        );
+      }
       const member = await companyService.updateMemberRole(
         companyId,
         userId,
         role,
       );
+      if (targetRole !== role) {
+        await auditMember(c, "member.role_changed", userId, {
+          oldRole: targetRole,
+          newRole: role,
+        });
+      }
       // Transform to API format (email not available from update, use empty string)
       const apiMember: CompanyMember = {
         id: member.id,
@@ -257,6 +281,7 @@ memberRoutes.delete(
         );
       }
       await companyService.removeMember(companyId, userId);
+      await auditMember(c, "member.removed", userId, { role: targetRole });
       return successMessage(c, "Member removed successfully");
     } catch (error) {
       if (error instanceof companyService.CompanyNotFoundError) {

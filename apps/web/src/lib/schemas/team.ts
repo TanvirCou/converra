@@ -8,7 +8,7 @@ export const inviteTeamMemberSchema = z.object({
     .string()
     .min(1, "Email is required")
     .email("Please enter a valid email address"),
-  role: z.enum(["admin", "member"], {
+  role: z.enum(["admin", "moderator", "member"], {
     errorMap: () => ({ message: "Please select a valid role" }),
   }),
   password: z

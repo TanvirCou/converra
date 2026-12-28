@@ -5,8 +5,10 @@ import { z } from "zod";
 import { forbidden, notFound } from "../../lib/errors.js";
 import { successData } from "../../lib/response.js";
 import { getRouteContext } from "../../middleware/context.js";
+import { requirePermission } from "../../middleware/permission.js";
 import { getChannelSpineWorkspaceAuthority } from "../../services/channel-spine-authority.service.js";
 import { resolveWorkflowIdentity } from "../../services/channel-workflow.service.js";
+import { PERMISSIONS } from "../../services/permission.service.js";
 import { getUserNames } from "../../services/user.service.js";
 
 const noteSchema = z.object({
@@ -16,6 +18,14 @@ const noteSchema = z.object({
 const tagSchema = z.object({ tagId: z.string().uuid() });
 
 export const metadataRoutes = new Hono();
+
+const canChange = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
+// Whoever may only look at chats changes nothing in them.
+metadataRoutes.on(
+  ["POST", "PUT", "PATCH", "DELETE"],
+  ["/:id/notes", "/:id/notes/*", "/:id/tags", "/:id/tags/*"],
+  canChange,
+);
 
 async function requireConversationId(c: Context): Promise<string | null> {
   const { tenantDb, companyId } = getRouteContext(c);

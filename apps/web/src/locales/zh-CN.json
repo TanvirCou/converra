@@ -627,6 +627,17 @@
     "sentToday": "今日已发送",
     "receivedToday": "今日已接收",
     "unread": "未读",
+    "sales": {
+      "title": "销售",
+      "hint": "当前销售情况。点击查看详情。",
+      "showAmounts": "显示金额",
+      "hideAmounts": "隐藏金额",
+      "soldToday": "今日销售额",
+      "openOrders": "未完成订单",
+      "due": "客户欠款",
+      "aiOrders": "待批准的 AI 订单",
+      "loadFailed": "无法加载销售数据，请稍后重试。"
+    },
     "charts": {
       "loadFailed": "无法加载该图表",
       "dataLoadFailed": "加载数据失败",
@@ -1108,8 +1119,11 @@
     "joined": "加入时间",
     "customAccess": "自定义权限",
     "roleDefaults": "角色默认权限",
-    "makeAdmin": "设为管理员",
-    "makeMember": "设为普通成员",
+    "makeRole": {
+      "admin": "设为管理员",
+      "moderator": "设为主管",
+      "member": "设为普通成员"
+    },
     "editAccess": "编辑权限",
     "removeMemberAction": "移除成员",
     "actionsFor": "对 {{name}} 的操作",
@@ -1119,6 +1133,7 @@
     "allRoles": "全部角色",
     "owners": "所有者",
     "admins": "管理员",
+    "moderators": "主管",
     "tableLabel": "工作区成员",
     "noMembersMatch": "没有符合当前视图的成员",
     "noMembersYet": "暂无团队成员",
@@ -1154,10 +1169,17 @@
     "emailAddress": "邮箱地址",
     "workspaceRole": "工作区角色",
     "workspaceRoleHint": "角色决定层级关系与默认权限。",
-    "roleMember": "成员",
-    "roleMemberDescription": "处理分配给自己的会话",
-    "roleAdmin": "管理员",
-    "roleAdminDescription": "拥有较广泛的工作区权限",
+    "roles": {
+      "owner": "所有者",
+      "admin": "管理员",
+      "moderator": "主管",
+      "member": "成员"
+    },
+    "roleDescriptions": {
+      "admin": "除所有权外的全部权限",
+      "moderator": "管理日常会话与销售，不能删除",
+      "member": "回复会话并接收订单"
+    },
     "startingAccess": "初始权限",
     "startingAccessHint": "在邀请被接受时生效。",
     "invitationAccessMode": "邀请权限模式",
@@ -1262,6 +1284,15 @@
     "summary": {
       "roleChanged": "{{actor}} 将 {{target}} 的角色从 {{oldRole}} 变更为 {{newRole}}。",
       "memberRemoved": "{{actor}} 将 {{target}} 移出了工作区。",
+      "accessBoth": "{{actor}} 更改了 {{target}} 的权限。授予：{{given}}。收回：{{taken}}。",
+      "accessGiven": "{{actor}} 授予 {{target}} 权限：{{given}}。",
+      "accessTaken": "{{actor}} 收回了 {{target}} 的权限：{{taken}}。",
+      "memberLeft": "{{actor}} 离开了工作区。",
+      "login": "{{actor}} 已登录。",
+      "logout": "{{actor}} 已退出登录。",
+      "logoutOthers": "{{actor}} 退出了其他设备的登录：{{number}} 台。",
+      "messageDeleted": "{{actor}} 删除了与 {{target}} 聊天中的一条消息。",
+      "messagesDeleted": "{{actor}} 删除了与 {{target}} 聊天中的 {{number}} 条消息。",
       "invitationSent": "{{actor}} 邀请了 {{target}} 加入工作区。",
       "invitationCancelled": "{{actor}} 取消了对 {{target}} 的邀请。",
       "invitationResent": "{{actor}} 重新向 {{target}} 发送了邀请。",

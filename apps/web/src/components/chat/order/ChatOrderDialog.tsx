@@ -520,7 +520,7 @@ function OrderForm({
                 savedPin={known.hasPin && !movedAway}
                 forThisOrderOnly={movedAway && !saveAddress}
               />
-              {movedAway && can("can_manage_businesses") && (
+              {movedAway && can("can_edit_customers") && (
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox
                     className="border-gray-400 dark:border-gray-500"
@@ -588,6 +588,7 @@ function OrderForm({
           </Field>
         </Group>
 
+        {can("can_take_payments") && (
         <Group title="Payment">
           {payment ? (
             <>
@@ -626,6 +627,7 @@ function OrderForm({
             </div>
           )}
         </Group>
+        )}
       </div>
 
       <div className={cn("space-y-3 border-t px-6 py-4", divider)}>

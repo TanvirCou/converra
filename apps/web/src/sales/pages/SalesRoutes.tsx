@@ -1,12 +1,11 @@
 import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router";
-import { ProtectedRoute } from "@/components/auth";
 import { salesPath } from "../compat/paths";
 import { AiOrdersPage } from "./AiOrdersPage";
 import { DeliveriesPage } from "./DeliveriesPage";
 import { InvoicePage } from "./InvoicePage";
 import { PaymentsPage } from "./PaymentsPage";
-import { SalesLayout } from "./SalesLayout";
+import { SalesLayout, SalesScreen } from "./SalesLayout";
 import {
   BoardPage,
   BusinessesPage,
@@ -33,54 +32,124 @@ export function SalesRoutes() {
   return (
     <Routes>
       <Route element={<SalesLayout />}>
-        <Route index element={<SalesOverviewPage />} />
-        <Route path="businesses" element={<BusinessesPage />} />
-        <Route path="businesses/:id" element={<BusinessPage />} />
-        <Route path="orders" element={<OrdersPage />} />
-        <Route path="orders/:id" element={<OrderPage />} />
-        <Route path="orders/:id/invoice" element={<InvoicePage />} />
+        <Route
+          index
+          element={
+            <SalesScreen path="">
+              <SalesOverviewPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="businesses"
+          element={
+            <SalesScreen path="businesses">
+              <BusinessesPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="businesses/:id"
+          element={
+            <SalesScreen path="businesses">
+              <BusinessPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="orders"
+          element={
+            <SalesScreen path="orders">
+              <OrdersPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="orders/:id"
+          element={
+            <SalesScreen path="orders">
+              <OrderPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="orders/:id/invoice"
+          element={
+            <SalesScreen path="orders">
+              <InvoicePage />
+            </SalesScreen>
+          }
+        />
         <Route
           path="payments"
           element={
-            <ProtectedRoute requiredPermission="can_view_revenue">
+            <SalesScreen path="payments">
               <PaymentsPage />
-            </ProtectedRoute>
+            </SalesScreen>
           }
         />
         <Route
           path="ai-orders"
           element={
-            <ProtectedRoute requiredPermission="can_manage_orders">
+            <SalesScreen path="ai-orders">
               <AiOrdersPage />
-            </ProtectedRoute>
+            </SalesScreen>
           }
         />
-        <Route path="stock" element={<StockPage />} />
+        <Route
+          path="stock"
+          element={
+            <SalesScreen path="stock">
+              <StockPage />
+            </SalesScreen>
+          }
+        />
         <Route
           path="deliveries"
           element={
-            <ProtectedRoute requiredPermission="can_manage_orders">
+            <SalesScreen path="deliveries">
               <DeliveriesPage />
-            </ProtectedRoute>
+            </SalesScreen>
           }
         />
-        <Route path="board" element={<BoardPage />} />
-        <Route path="products" element={<ProductsPage />} />
-        <Route path="map/:engine?" element={<MapPage />} />
+        <Route
+          path="board"
+          element={
+            <SalesScreen path="board">
+              <BoardPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="products"
+          element={
+            <SalesScreen path="products">
+              <ProductsPage />
+            </SalesScreen>
+          }
+        />
+        <Route
+          path="map/:engine?"
+          element={
+            <SalesScreen path="map">
+              <MapPage />
+            </SalesScreen>
+          }
+        />
         <Route
           path="imports"
           element={
-            <ProtectedRoute requiredPermission="can_import_sales">
+            <SalesScreen path="imports">
               <ImportsPage />
-            </ProtectedRoute>
+            </SalesScreen>
           }
         />
         <Route
           path="settings"
           element={
-            <ProtectedRoute requiredPermission="can_manage_connections">
+            <SalesScreen path="settings">
               <SalesSettingsPage />
-            </ProtectedRoute>
+            </SalesScreen>
           }
         />
         <Route

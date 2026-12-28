@@ -607,6 +607,15 @@ export interface DashboardKPIData {
   }[];
 }
 
+/** The few sales numbers on the main dashboard; null where not allowed. */
+export interface SalesToday {
+  /** Today's orders in Dhaka, without the cancelled and returned ones. */
+  soldTodayBdt: number | null;
+  openOrders: number;
+  dueBdt: number | null;
+  aiOrders: number | null;
+}
+
 // ── Maps ────────────────────────────────────────────────────────────────────
 
 export type MapEngine = "google" | "geoapify";
@@ -872,7 +881,8 @@ export interface ContactSalesSummary {
     isActive: boolean;
     linked: boolean;
   } | null;
-  orderCount: number;
+  /** Null for a member who may not see orders. */
+  orderCount: number | null;
   completedRevenueBdt: number | null;
   dueBdt: number;
   recentOrders: {

@@ -1,6 +1,6 @@
 import { zValidator } from "../lib/validator.js";
 import { now, toDbDate, toISOString } from "@converra/shared";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { forbidden, notFound } from "../lib/errors.js";
 import {
   created,
@@ -32,6 +32,45 @@ export const statusRoutes = new Hono();
 
 /** A status goes to every contact of the number. */
 const canPost = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
+
+/**
+ * The statuses the caller may read: all of them, or the workspace's own and
+ * those of the contacts assigned to them.
+ */
+function visibleStatuses(c: Context) {
+  const { tenantDb, user, permissions } = getRouteContext(c);
+  const statuses = tenantDb.selectFrom("status_updates");
+  if (permissions.can_view_all_chats) return statuses;
+  return statuses.where((eb) =>
+    eb.or([
+      eb("from_jid", "=", "me"),
+      eb.exists(
+        eb
+          .selectFrom("whatsapp_connections")
+          .select("whatsapp_connections.id")
+          .whereRef("whatsapp_connections.jid", "=", "status_updates.from_jid"),
+      ),
+      eb.exists(
+        eb
+          .selectFrom("contacts")
+          .innerJoin(
+            "contact_assignments",
+            "contact_assignments.contact_id",
+            "contacts.id",
+          )
+          .select("contacts.id")
+          .whereRef("contacts.jid", "=", "status_updates.from_jid")
+          .whereRef(
+            "contacts.whatsapp_connection_id",
+            "=",
+            "status_updates.whatsapp_connection_id",
+          )
+          .where("contact_assignments.assigned_to", "=", user.id)
+          .where("contact_assignments.unassigned_at", "is", null),
+      ),
+    ]),
+  );
+}
 
 async function authorizeStatusMedia<T extends { media_url: string | null }>(
   statuses: T[],
@@ -67,8 +106,7 @@ statusRoutes.get("/", async (c) => {
 
   // Get non-expired status updates
   const statuses = await authorizeStatusMedia(
-    await tenantDb
-      .selectFrom("status_updates")
+    await visibleStatuses(c)
       .selectAll()
       .where("expires_at", ">", currentTime)
       .orderBy("timestamp", "desc")
@@ -153,8 +191,7 @@ statusRoutes.get("/", async (c) => {
   );
 
   // Get total count
-  const countResult = await tenantDb
-    .selectFrom("status_updates")
+  const countResult = await visibleStatuses(c)
     .select((eb) => eb.fn.countAll().as("total"))
     .where("expires_at", ">", currentTime)
     .executeTakeFirst();
@@ -171,13 +208,12 @@ statusRoutes.get("/", async (c) => {
  * GET /status/:jid - Get all status updates from a specific contact
  */
 statusRoutes.get("/:jid", async (c) => {
-  const { tenantDb, companyId } = getRouteContext(c);
+  const { companyId } = getRouteContext(c);
   const jid = c.req.param("jid");
   const currentTime = toDbDate();
 
   const statuses = await authorizeStatusMedia(
-    await tenantDb
-      .selectFrom("status_updates")
+    await visibleStatuses(c)
       .selectAll()
       .where("from_jid", "=", jid)
       .where("expires_at", ">", currentTime)
@@ -208,26 +244,22 @@ statusRoutes.get("/:jid", async (c) => {
  * GET /status/stats - Get status statistics
  */
 statusRoutes.get("/stats/overview", async (c) => {
-  const { tenantDb } = getRouteContext(c);
   const currentTime = toDbDate();
 
   // Get active status count
-  const activeResult = await tenantDb
-    .selectFrom("status_updates")
+  const activeResult = await visibleStatuses(c)
     .select((eb) => eb.fn.countAll().as("count"))
     .where("expires_at", ">", currentTime)
     .executeTakeFirst();
 
   // Get unique contacts with status
-  const contactsResult = await tenantDb
-    .selectFrom("status_updates")
+  const contactsResult = await visibleStatuses(c)
     .select((eb) => eb.fn.count("from_jid").distinct().as("count"))
     .where("expires_at", ">", currentTime)
     .executeTakeFirst();
 
   // Get total status ever received
-  const totalResult = await tenantDb
-    .selectFrom("status_updates")
+  const totalResult = await visibleStatuses(c)
     .select((eb) => eb.fn.countAll().as("count"))
     .executeTakeFirst();
 

@@ -1,13 +1,6 @@
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  EMPTY_SELECT_VALUE,
-} from "@/components/ui/select";
-import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import { dayjs } from "@converra/shared";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+import type { TFunction } from "i18next";
 import {
   Activity,
   ChevronRight,
@@ -16,12 +9,21 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  EMPTY_SELECT_VALUE,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ServerDataTable } from "@/components/ui/server-data-table";
 import {
   type AuditAction,
@@ -33,8 +35,6 @@ import {
 } from "@/hooks/useAudit";
 import { fetchBlobWithAuth } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { TFunction } from "i18next";
-import { useTranslation } from "react-i18next";
 
 export interface AuditLogProps {
   companyId: string;
@@ -681,6 +681,57 @@ export function formatAuditSummary(
         actor,
         target,
       });
+    case "member.permissions_changed": {
+      const { given, taken } = details;
+      const key = given && taken ? "Both" : given ? "Given" : "Taken";
+      return t(`audit.summary.access${key}`, {
+        defaultValue: {
+          Both: "{{actor}} changed {{target}}'s access. Given: {{given}}. Taken: {{taken}}.",
+          Given: "{{actor}} gave {{target}} access: {{given}}.",
+          Taken: "{{actor}} took access from {{target}}: {{taken}}.",
+        }[key],
+        actor,
+        target,
+        given,
+        taken,
+      });
+    }
+    case "member.left":
+      return t("audit.summary.memberLeft", {
+        defaultValue: "{{actor}} left the workspace.",
+        actor,
+      });
+    case "user.login":
+      return t("audit.summary.login", {
+        defaultValue: "{{actor}} signed in.",
+        actor,
+      });
+    case "user.logout":
+      return details.otherDevices
+        ? t("audit.summary.logoutOthers", {
+            defaultValue: "{{actor}} signed out other devices: {{number}}.",
+            actor,
+            number: details.otherDevices,
+          })
+        : t("audit.summary.logout", {
+            defaultValue: "{{actor}} signed out.",
+            actor,
+          });
+    case "message.deleted":
+      return Number(details.messageCount) > 1
+        ? t("audit.summary.messagesDeleted", {
+            defaultValue:
+              "{{actor}} deleted {{number}} messages in the chat with {{target}}.",
+            actor,
+            target,
+            number: details.messageCount,
+          })
+        : t("audit.summary.messageDeleted", {
+            defaultValue:
+              "{{actor}} deleted a message in the chat with {{target}}.",
+            actor,
+            target,
+          });
     case "invitation.sent":
       return t("audit.summary.invitationSent", {
         defaultValue: "{{actor}} invited {{target}} to the workspace.",

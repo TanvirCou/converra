@@ -1,16 +1,19 @@
-import type {
-  CustomerType,
-  DraftGap,
-  DraftItem,
-  Fulfilment,
-  ItemChoice,
-  OrderStage,
-  PaymentMethod,
-  ProductOption,
-  RiderStatus,
-  SalesOrderStatusValue,
-  SalesSettings,
-  StockMovement,
+import {
+  type CompanyMemberRole,
+  type CustomerType,
+  type DraftGap,
+  type DraftItem,
+  type Fulfilment,
+  type ItemChoice,
+  type MemberPermissions,
+  type OrderStage,
+  type PaymentMethod,
+  type ProductOption,
+  type RiderStatus,
+  resolvePermissions,
+  type SalesOrderStatusValue,
+  type SalesSettings,
+  type StockMovement,
 } from "@converra/shared";
 import data from "./data.json";
 
@@ -27,6 +30,15 @@ export class DemoError extends Error {
 
 export const switchedOff = (what = "This") =>
   new DemoError(`${what} is switched off in the demo.`, 403);
+
+interface DemoMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: CompanyMemberRole;
+  permissions?: Partial<MemberPermissions>;
+  effectivePermissions: MemberPermissions;
+}
 
 export interface Business {
   id: string;
@@ -348,7 +360,7 @@ function load() {
     tags: Tag[];
     company: Loose;
     user: { id: string; name: string; email: string };
-    members: { userId: string; name: string; email: string }[];
+    members: DemoMember[];
     connections: (Loose & { id: string; name: string; phoneNumber: string })[];
     accounts: (Loose & {
       id: string;
@@ -373,6 +385,14 @@ function load() {
   const { products } = sales;
   return {
     ...rest,
+    company: {
+      ...rest.company,
+      permissions: resolvePermissions("owner"),
+    } as Loose,
+    members: rest.members.map((member) => ({
+      ...member,
+      effectivePermissions: resolvePermissions(member.role),
+    })),
     sales: {
       ...sales,
       businesses: sales.businesses.map((row) => ({ ...BUSINESS, ...row })),

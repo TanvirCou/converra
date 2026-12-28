@@ -4,6 +4,7 @@ import { clientOrdersLabel, type UnifiedMapPoint } from "./BusinessMapFilters";
 
 interface MapPopupActions {
   canAddBusiness: boolean;
+  canEditBusiness: boolean;
   onView: () => void;
   onRoute: () => void;
   onConvert: () => void;
@@ -94,7 +95,7 @@ export function buildMapPopup(
   );
 
   const buttons = el("div", "map-popup-actions");
-  if (isArchived) {
+  if (isArchived && actions.canEditBusiness) {
     buttons.append(
       actionButton(
         "map-popup-btn-green",

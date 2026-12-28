@@ -32,7 +32,7 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
     pageSize: 20,
   });
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "member">(
+  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "moderator" | "member">(
     "all",
   );
   const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
@@ -106,8 +106,8 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
       header: t("team.role", "Role"),
       size: 110,
       cell: ({ row }) => (
-        <Badge variant="secondary" className="capitalize">
-          {row.original.role}
+        <Badge variant="secondary">
+          {t(`team.roles.${row.original.role}`)}
         </Badge>
       ),
     },
@@ -261,7 +261,7 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
             <Select
               value={roleFilter}
               onValueChange={(value) => {
-                setRoleFilter(value as "all" | "admin" | "member");
+                setRoleFilter(value as "all" | "admin" | "moderator" | "member");
               }}
             >
               <SelectTrigger
@@ -279,6 +279,9 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
                 </SelectItem>
                 <SelectItem value="admin">
                   {t("team.admins", "Admins")}
+                </SelectItem>
+                <SelectItem value="moderator">
+                  {t("team.moderators", "Moderators")}
                 </SelectItem>
                 <SelectItem value="member">
                   {t("team.membersLabel", "Members")}

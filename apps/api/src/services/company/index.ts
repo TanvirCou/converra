@@ -24,6 +24,7 @@ export {
 // Invitation operations
 export {
   acceptInvitation,
+  canInviteRole,
   cancelInvitation,
   claimPendingInvitationsForUser,
   getInvitationByToken,

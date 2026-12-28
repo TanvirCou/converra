@@ -51,6 +51,7 @@ interface GeoapifyMapProps {
   apiKey?: string;
   focusId?: string;
   canAddBusiness?: boolean;
+  canEditBusiness?: boolean;
 }
 
 export { type UnifiedMapPoint } from "./BusinessMapFilters";
@@ -77,6 +78,7 @@ export default function GeoapifyMapClient({
   apiKey,
   focusId,
   canAddBusiness = true,
+  canEditBusiness = true,
 }: GeoapifyMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapCanvasRef = useRef<HTMLDivElement>(null);
@@ -1177,6 +1179,7 @@ export default function GeoapifyMapClient({
       popup.setDOMContent(
         buildMapPopup(pt, {
           canAddBusiness,
+          canEditBusiness,
           onView: () => {
             popup.remove();
             leaveFullscreen();

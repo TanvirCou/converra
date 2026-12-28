@@ -143,7 +143,7 @@ function NotificationRow({
             <span
               className={cn(
                 "mt-1 block text-sm leading-snug text-gray-500 dark:text-dark-text-secondary",
-                isCompact ? "truncate" : "line-clamp-2",
+                "line-clamp-2",
               )}
             >
               {notification.message}

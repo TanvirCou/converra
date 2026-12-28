@@ -1,4 +1,3 @@
-import { zValidator } from "../../lib/validator.js";
 import { Hono } from "hono";
 import { badRequest } from "../../lib/errors.js";
 import { createLogger, formatError } from "../../lib/logger.js";
@@ -13,7 +12,9 @@ import {
   changePasswordSchema,
   updateProfileSchema,
 } from "../../lib/schemas/index.js";
+import { zValidator } from "../../lib/validator.js";
 import { authMiddleware } from "../../middleware/auth.js";
+import { auditSession } from "../../services/access-audit.service.js";
 import {
   changePassword,
   getUserSessions,
@@ -68,6 +69,7 @@ sessionRoutes.delete("/sessions/:id", authMiddleware, async (c) => {
   }
 
   await revokeSession(sessionId, user.id);
+  await auditSession(c, user.id, "user.logout", { otherDevices: 1 });
 
   return successMessage(c, "Session deleted successfully");
 });
@@ -81,6 +83,9 @@ sessionRoutes.delete("/sessions", authMiddleware, async (c) => {
   const currentSession = c.get("session");
 
   const { count } = await revokeAllSessions(user.id, currentSession.id);
+  if (count) {
+    await auditSession(c, user.id, "user.logout", { otherDevices: count });
+  }
 
   return successWithMessage(
     c,

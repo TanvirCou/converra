@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Fulfilment, OrderStage } from "@converra/shared";
-import { nextStage, waiting } from "./OrderBoard";
+import { nextStage, stageApplies, waiting } from "./OrderBoard";
 
 const stage = (id: string, status: OrderStage["status"]): OrderStage => ({
   id,
@@ -25,6 +25,15 @@ describe("order board", () => {
     expect(next(0, "pickup")).toBe("delivered");
     expect(next(1, "delivery")).toBe("delivered");
     expect(next(3, "delivery")).toBeUndefined();
+  });
+
+  it("keeps delivery steps for orders that are delivered", () => {
+    const road = stage("road", "PENDING");
+    expect(stageApplies(road, "delivery")).toBe(true);
+    expect(stageApplies(road, null)).toBe(true);
+    expect(stageApplies(road, "pickup")).toBe(false);
+    expect(stageApplies(road, "dine_in")).toBe(false);
+    expect(stageApplies(stage("new", "PENDING"), "dine_in")).toBe(true);
   });
 
   it("says how long an order has waited", () => {

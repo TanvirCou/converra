@@ -138,7 +138,9 @@ auditRoutes.get("/actions", async (c) => {
     "invitation.cancelled",
     "invitation.resent",
     "member.role_changed",
+    "member.permissions_changed",
     "member.removed",
+    "member.left",
     "contact.created",
     "contact.updated",
     "contact.assigned",
@@ -171,7 +173,8 @@ auditRoutes.get("/actions", async (c) => {
       label: action
         .split(".")
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(" - "),
+        .join(" - ")
+        .replaceAll("_", " "),
     })),
   );
 });

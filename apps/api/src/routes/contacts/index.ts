@@ -35,6 +35,7 @@ import {
 import { getAuthorizedMediaUrlOrNull } from "../../lib/storage.js";
 import { authMiddleware } from "../../middleware/auth.js";
 import { getRouteContext } from "../../middleware/context.js";
+import { requirePermission } from "../../middleware/permission.js";
 import { requireContactVisibility } from "../../middleware/resource-visibility.js";
 import { tenantMiddleware } from "../../middleware/tenant.js";
 import { createAuditLog, getClientIp } from "../../services/audit.service.js";
@@ -50,6 +51,7 @@ import {
   getContactsWithLastMessage,
   OutboundContactError,
 } from "../../services/contact.service.js";
+import { PERMISSIONS } from "../../services/permission.service.js";
 import { firstChatAcknowledgmentRoutes } from "./first-chat-acknowledgment.js";
 import { assignmentRoutes } from "./assignment.js";
 import { customerChatsRoutes } from "./chats.js";
@@ -349,54 +351,59 @@ contactRoutes.get("/:id", async (c) => {
 /**
  * POST /contacts - Create a new contact manually by phone number
  */
-contactRoutes.post("/", zValidator("json", createContactSchema), async (c) => {
-  const { tenantDb } = getRouteContext(c);
-  const body = c.req.valid("json");
+contactRoutes.post(
+  "/",
+  requirePermission(PERMISSIONS.CAN_SEND_MESSAGES),
+  zValidator("json", createContactSchema),
+  async (c) => {
+    const { tenantDb } = getRouteContext(c);
+    const body = c.req.valid("json");
 
-  let result: FindOrCreateContactByPhoneResult;
-  try {
-    result = await findOrCreateContactByPhone(tenantDb, {
-      phoneNumber: body.phoneNumber,
-      connectionId: body.connectionId,
-      customName: body.customName,
-      notesShared: body.notesShared,
-    });
-  } catch (error) {
-    if (error instanceof OutboundContactError) {
-      return badRequest(c, error.message);
+    let result: FindOrCreateContactByPhoneResult;
+    try {
+      result = await findOrCreateContactByPhone(tenantDb, {
+        phoneNumber: body.phoneNumber,
+        connectionId: body.connectionId,
+        customName: body.customName,
+        notesShared: body.notesShared,
+      });
+    } catch (error) {
+      if (error instanceof OutboundContactError) {
+        return badRequest(c, error.message);
+      }
+      throw error;
     }
-    throw error;
-  }
 
-  // This route is create-only: reusing an existing contact stays a 409 so the
-  // web client keeps its current behaviour.
-  if (!result.created) {
-    return c.json(
-      {
-        error: "Contact already exists",
-        existingContact: {
-          id: result.contact.id,
-          phoneNumber: result.contact.phone_number,
-          displayName: getContactDisplayName(result.contact),
+    // This route is create-only: reusing an existing contact stays a 409 so the
+    // web client keeps its current behaviour.
+    if (!result.created) {
+      return c.json(
+        {
+          error: "Contact already exists",
+          existingContact: {
+            id: result.contact.id,
+            phoneNumber: result.contact.phone_number,
+            displayName: getContactDisplayName(result.contact),
+          },
         },
-      },
-      409,
-    );
-  }
+        409,
+      );
+    }
 
-  const newContact = result.contact;
-  return created(c, {
-    id: newContact.id,
-    jid: newContact.jid,
-    phoneNumber: newContact.phone_number,
-    customName: newContact.custom_name,
-    displayName: getContactDisplayName(newContact),
-    notesShared: newContact.notes_shared,
-    isGroup: newContact.is_group,
-    createdAt: newContact.created_at,
-    updatedAt: newContact.updated_at,
-  });
-});
+    const newContact = result.contact;
+    return created(c, {
+      id: newContact.id,
+      jid: newContact.jid,
+      phoneNumber: newContact.phone_number,
+      customName: newContact.custom_name,
+      displayName: getContactDisplayName(newContact),
+      notesShared: newContact.notes_shared,
+      isGroup: newContact.is_group,
+      createdAt: newContact.created_at,
+      updatedAt: newContact.updated_at,
+    });
+  },
+);
 
 /**
  * PATCH /contacts/:id - Update a contact
@@ -409,6 +416,7 @@ contactRoutes.post("/", zValidator("json", createContactSchema), async (c) => {
  */
 contactRoutes.patch(
   "/:id",
+  requirePermission(PERMISSIONS.CAN_SEND_MESSAGES),
   zValidator("json", updateContactSchema),
   async (c) => {
     const { tenantDb, user, companyId } = getRouteContext(c);

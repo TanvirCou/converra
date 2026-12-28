@@ -22,6 +22,7 @@ import {
 import { DashboardStats } from "./DashboardStats";
 import { ResolutionRateSection } from "./ResolutionRateSection";
 import { ResponseTimeAnalytics } from "./ResponseTimeAnalytics";
+import { SalesTodayCards } from "./SalesTodayCards";
 import { useTranslation } from "react-i18next";
 
 export interface DashboardProps {
@@ -133,6 +134,8 @@ export function Dashboard({
       <div className="min-h-0 flex-1 overflow-hidden p-3 sm:p-4">
         <ScrollArea className="h-full rounded-xl border glass-card">
           <div className="space-y-6 p-4 sm:p-5 lg:p-6">
+            <SalesTodayCards />
+
             <section aria-labelledby="operational-overview-title">
               <div className="mb-3 flex items-center justify-between">
                 <div>

@@ -3,6 +3,7 @@ import { Archive, ArchiveRestore } from "lucide-react";
 import { RightPanelSection } from "@/components/layout/right-panel";
 import { Button } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { useArchiveContact } from "@/hooks/useContact";
 import { useTranslation } from "react-i18next";
 
@@ -20,6 +21,7 @@ interface ArchiveStatusSectionProps {
  */
 export function ArchiveStatusSection({ contact }: ArchiveStatusSectionProps) {
   const { t } = useTranslation();
+  const canChange = useWorkspace().can("can_send_messages");
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const archiveContact = useArchiveContact();
 
@@ -75,29 +77,31 @@ export function ArchiveStatusSection({ contact }: ArchiveStatusSectionProps) {
               </p>
             </div>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handleToggle}
-            disabled={archiveContact.isPending}
-            className={
-              isArchived
-                ? "text-brand-700 dark:text-brand-300 hover:bg-brand-700/10"
-                : "text-gray-700 dark:text-dark-text-primary hover:bg-gray-100"
-            }
-          >
-            {isArchived ? (
-              <>
-                <ArchiveRestore className="mr-1 h-4 w-4" />
-                {t("chat.unarchive", "Unarchive")}
-              </>
-            ) : (
-              <>
-                <Archive className="mr-1 h-4 w-4" />
-                {t("chat.archive", "Archive")}
-              </>
-            )}
-          </Button>
+          {canChange && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleToggle}
+              disabled={archiveContact.isPending}
+              className={
+                isArchived
+                  ? "text-brand-700 dark:text-brand-300 hover:bg-brand-700/10"
+                  : "text-gray-700 dark:text-dark-text-primary hover:bg-gray-100"
+              }
+            >
+              {isArchived ? (
+                <>
+                  <ArchiveRestore className="mr-1 h-4 w-4" />
+                  {t("chat.unarchive", "Unarchive")}
+                </>
+              ) : (
+                <>
+                  <Archive className="mr-1 h-4 w-4" />
+                  {t("chat.archive", "Archive")}
+                </>
+              )}
+            </Button>
+          )}
         </div>
       </RightPanelSection>
 

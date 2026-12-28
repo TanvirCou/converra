@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@converra/database";
-import type { StockInput } from "@converra/shared";
+import { type StockInput, ROLE_PERMISSION_PRESETS } from "@converra/shared";
 import { sql } from "kysely";
 import {
   clearTenantConnection,
@@ -94,7 +94,7 @@ describe("stock and riders", () => {
       companyId,
       userId: crypto.randomUUID(),
       role: "owner",
-      permissions: { can_view_revenue: true } as never,
+      permissions: ROLE_PERMISSION_PRESETS.owner,
       entitlements: {
         planName: "Test",
         limits: { businesses: null, ordersPerMonth: null },
@@ -350,9 +350,9 @@ describe("stock and riders", () => {
   test("asks for the right permissions", () => {
     const { changeStock, assignRider, createRiderLink, getDeliveries } =
       salesActions;
-    expect(changeStock.permission).toBe("can_manage_products");
-    expect(assignRider.permission).toBe("can_manage_orders");
-    expect(getDeliveries.permission).toBe("can_manage_orders");
+    expect(changeStock.permission).toBe("can_change_stock");
+    expect(assignRider.permission).toBe("can_deliver_orders");
+    expect(getDeliveries.permission).toBe("can_deliver_orders");
     expect(createRiderLink.permission).toBe("can_manage_connections");
     expect([changeStock.write, assignRider.write]).toEqual([true, true]);
   });

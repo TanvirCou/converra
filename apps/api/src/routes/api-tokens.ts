@@ -1,3 +1,4 @@
+import { isAdminRole } from "@converra/shared";
 import { zValidator } from "../lib/validator.js";
 import { Hono } from "hono";
 import { forbidden, notFound } from "../lib/errors.js";
@@ -74,7 +75,7 @@ apiTokenRoutes.get(
     const { user, companyId, role } = getRouteContext(c);
     const { all } = c.req.valid("query");
 
-    if (all && role === "member") {
+    if (all && !isAdminRole(role)) {
       return forbidden(c, "Only admins can list all workspace tokens");
     }
 
@@ -98,7 +99,7 @@ apiTokenRoutes.delete(
       tokenId: c.req.valid("param").id,
       companyId,
       requesterId: user.id,
-      isAdmin: role !== "member",
+      isAdmin: isAdminRole(role),
     });
 
     if (!revoked) {

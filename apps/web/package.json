@@ -14,11 +14,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@converra/shared": "workspace:*",
+    "@dnd-kit/core": "6.3.1",
+    "@dnd-kit/sortable": "10.0.0",
     "@fontsource-variable/anek-bangla": "^5.3.1",
     "@fontsource-variable/anek-latin": "^5.3.1",
     "@gsap/react": "^2",
     "@hookform/resolvers": "^5.9.1",
-    "@converra/shared": "workspace:*",
     "@radix-ui/react-avatar": "^1.1.11",
     "@radix-ui/react-checkbox": "^1.3.3",
     "@radix-ui/react-dialog": "^1.1.15",

@@ -631,6 +631,17 @@
     "sentToday": "Sent Today",
     "receivedToday": "Received Today",
     "unread": "Unread",
+    "sales": {
+      "title": "Sales",
+      "hint": "Where sales stand now. Open one for more.",
+      "showAmounts": "Show amounts",
+      "hideAmounts": "Hide amounts",
+      "soldToday": "Sales today",
+      "openOrders": "Open orders",
+      "due": "Customers owe",
+      "aiOrders": "AI orders to approve",
+      "loadFailed": "We couldn’t load the sales numbers. Please try again shortly."
+    },
     "charts": {
       "loadFailed": "This chart could not be loaded",
       "dataLoadFailed": "Failed to load data",
@@ -1114,8 +1125,11 @@
     "joined": "Joined",
     "customAccess": "Custom access",
     "roleDefaults": "Role defaults",
-    "makeAdmin": "Make admin",
-    "makeMember": "Make member",
+    "makeRole": {
+      "admin": "Make admin",
+      "moderator": "Make moderator",
+      "member": "Make member"
+    },
     "editAccess": "Edit access",
     "removeMemberAction": "Remove member",
     "actionsFor": "Actions for {{name}}",
@@ -1125,6 +1139,7 @@
     "allRoles": "All roles",
     "owners": "Owners",
     "admins": "Admins",
+    "moderators": "Moderators",
     "tableLabel": "Workspace members",
     "noMembersMatch": "No members match this view",
     "noMembersYet": "No team members yet",
@@ -1160,10 +1175,17 @@
     "emailAddress": "Email address",
     "workspaceRole": "Workspace role",
     "workspaceRoleHint": "Role controls hierarchy as well as default access.",
-    "roleMember": "Member",
-    "roleMemberDescription": "Handles assigned conversations",
-    "roleAdmin": "Admin",
-    "roleAdminDescription": "Broad workspace access",
+    "roles": {
+      "owner": "Owner",
+      "admin": "Admin",
+      "moderator": "Moderator",
+      "member": "Member"
+    },
+    "roleDescriptions": {
+      "admin": "Everything except owning the workspace",
+      "moderator": "Runs daily chats and sales, deletes nothing",
+      "member": "Answers chats and takes orders"
+    },
     "startingAccess": "Starting access",
     "startingAccessHint": "Applied when the invitation is accepted.",
     "invitationAccessMode": "Invitation access mode",
@@ -1269,6 +1291,15 @@
     "summary": {
       "roleChanged": "{{actor}} changed {{target}}'s role from {{oldRole}} to {{newRole}}.",
       "memberRemoved": "{{actor}} removed {{target}} from the workspace.",
+      "accessBoth": "{{actor}} changed {{target}}'s access. Given: {{given}}. Taken: {{taken}}.",
+      "accessGiven": "{{actor}} gave {{target}} access: {{given}}.",
+      "accessTaken": "{{actor}} took access from {{target}}: {{taken}}.",
+      "memberLeft": "{{actor}} left the workspace.",
+      "login": "{{actor}} signed in.",
+      "logout": "{{actor}} signed out.",
+      "logoutOthers": "{{actor}} signed out other devices: {{number}}.",
+      "messageDeleted": "{{actor}} deleted a message in the chat with {{target}}.",
+      "messagesDeleted": "{{actor}} deleted {{number}} messages in the chat with {{target}}.",
       "invitationSent": "{{actor}} invited {{target}} to the workspace.",
       "invitationCancelled": "{{actor}} cancelled the invitation for {{target}}.",
       "invitationResent": "{{actor}} resent the invitation to {{target}}.",

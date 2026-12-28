@@ -90,7 +90,7 @@ export function MessageThread({
   const { t } = useTranslation();
 
   const retryMessage = useRetryMessage();
-  const { activeWorkspaceId } = useWorkspace();
+  const { activeWorkspaceId, can } = useWorkspace();
   const { data: teammateIdentities = [] } =
     useTeamMemberIdentities(activeWorkspaceId);
   const teammateIdentityMap = useMemo(
@@ -454,7 +454,7 @@ export function MessageThread({
         hasNextPage={hasNextPage}
         fetchNextPage={fetchNextPage}
         remoteHistoryStatus={remoteHistoryStatus}
-        canLoadRemoteHistory={canLoadRemoteHistory}
+        canLoadRemoteHistory={canLoadRemoteHistory && can("can_send_messages")}
         isRequestingRemoteHistory={isRequestingRemoteHistory}
         remoteHistoryError={remoteHistoryError}
         onRequestRemoteHistory={requestRemoteHistory}

@@ -6,8 +6,14 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
-import type { CompanyMember, MemberPermissions } from "@converra/shared";
-import { Crown, Settings2, Shield, ShieldCheck, Trash2 } from "lucide-react";
+import {
+  type AssignableRole,
+  type CompanyMember,
+  GRANTABLE_PERMISSIONS,
+  type MemberPermissions,
+  ROLE_RANK,
+} from "@converra/shared";
+import { Settings2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Avatar,
@@ -26,10 +32,9 @@ import {
   useUpdateMemberRole,
 } from "@/hooks/useTeam";
 import { MemberPermissionsDialog } from "./MemberPermissionsDialog";
+import { assignableRoles, ROLE_ICONS } from "./roles";
 import type { MembersListProps } from "./types";
 import { useTranslation } from "react-i18next";
-
-const roleRank = { owner: 3, admin: 2, member: 1 } as const;
 
 export function MembersList({
   companyId,
@@ -67,10 +72,7 @@ export function MembersList({
     );
   }, [roleFilter, search]);
 
-  const handleRoleChange = async (
-    userId: string,
-    newRole: "admin" | "member",
-  ) => {
+  const handleRoleChange = async (userId: string, newRole: AssignableRole) => {
     try {
       await updateRole.mutateAsync({ companyId, userId, role: newRole });
       setMenuOpenFor(null);
@@ -84,7 +86,9 @@ export function MembersList({
     await updatePermissions.mutateAsync({
       companyId,
       userId: permissionMember.userId,
-      permissions,
+      permissions: Object.fromEntries(
+        GRANTABLE_PERMISSIONS.map((key) => [key, permissions[key]]),
+      ),
     });
     setPermissionMember(null);
   };
@@ -165,26 +169,21 @@ export function MembersList({
         const member = row.original;
         const canManageTarget =
           member.userId !== currentUserId &&
-          roleRank[currentUserRole] > roleRank[member.role];
+          ROLE_RANK[currentUserRole] > ROLE_RANK[member.role];
         const canEditPermissions =
           currentUserRole === "owner" && member.role !== "owner";
         const items: EllipsisMenuItem[] = [];
 
-        if (canManageTarget && member.role === "member") {
-          items.push({
-            id: "make-admin",
-            label: t("team.makeAdmin", "Make admin"),
-            icon: ShieldCheck,
-            onClick: () => void handleRoleChange(member.userId, "admin"),
-          });
-        }
-        if (canManageTarget && member.role === "admin") {
-          items.push({
-            id: "make-member",
-            label: t("team.makeMember", "Make member"),
-            icon: Shield,
-            onClick: () => void handleRoleChange(member.userId, "member"),
-          });
+        if (canManageTarget) {
+          for (const role of assignableRoles(currentUserRole)) {
+            if (role === member.role) continue;
+            items.push({
+              id: `make-${role}`,
+              label: t(`team.makeRole.${role}`),
+              icon: ROLE_ICONS[role],
+              onClick: () => void handleRoleChange(member.userId, role),
+            });
+          }
         }
         if (canEditPermissions) {
           items.push({
@@ -280,6 +279,9 @@ export function MembersList({
                 </SelectItem>
                 <SelectItem value="admin">
                   {t("team.admins", "Admins")}
+                </SelectItem>
+                <SelectItem value="moderator">
+                  {t("team.moderators", "Moderators")}
                 </SelectItem>
                 <SelectItem value="member">
                   {t("team.membersLabel", "Members")}
@@ -381,12 +383,12 @@ function MemberIdentity({
 }
 
 function MemberRole({ role }: { role: CompanyMember["role"] }) {
-  const Icon =
-    role === "owner" ? Crown : role === "admin" ? ShieldCheck : Shield;
+  const { t } = useTranslation();
+  const Icon = ROLE_ICONS[role];
   return (
-    <span className="inline-flex items-center gap-1.5 capitalize">
+    <span className="inline-flex items-center gap-1.5">
       <Icon className="h-3.5 w-3.5 text-[#637571]" />
-      {role}
+      {t(`team.roles.${role}`)}
     </span>
   );
 }

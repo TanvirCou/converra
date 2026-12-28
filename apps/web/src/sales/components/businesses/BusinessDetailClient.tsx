@@ -464,6 +464,7 @@ export default function BusinessDetailClient({
       </div>
 
       {/* Orders History Section */}
+      {hasPermission(userPermissions, "canViewOrders") && (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg md:text-xl font-bold text-slate-900 dark:text-slate-100">
@@ -484,7 +485,7 @@ export default function BusinessDetailClient({
                 {formatBdt(dueBdt)}
               </strong>
             </p>
-            {hasPermission(userPermissions, "canUpdateOrder") && (
+            {hasPermission(userPermissions, "canTakePayment") && (
               <Button onClick={() => setIsPaying(true)}>Receive payment</Button>
             )}
           </div>
@@ -659,6 +660,7 @@ export default function BusinessDetailClient({
           )}
         </div>
       </div>
+      )}
 
       {isPaying && (
         <PaymentDialog

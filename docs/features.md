@@ -29,7 +29,7 @@ A chat's contact panel shows that customer's business and orders, matched by pho
 - The same form opens from **Sales → Orders** and from a customer's page, for orders taken by phone or at the counter.
 - Each workspace picks its business type (restaurant, online shop, distributor or other), names its own order steps and sets its usual delivery charges under **Sales → Settings**.
 - Products can have options, wholesale prices and a sold-out mark.
-- A board (the kitchen screen of a restaurant) shows every open order.
+- A board (the kitchen screen of a restaurant) shows every open order. Drag an order to another step, or press its button for the next one. On a touch screen, hold the order first. Finished steps appear at the bottom of the screen while you drag, and a move can be undone from the message that follows.
 
 ## AI orders
 

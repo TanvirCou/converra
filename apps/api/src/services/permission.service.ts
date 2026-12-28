@@ -36,13 +36,26 @@ export const PERMISSIONS = {
   CAN_DELETE: "can_delete",
 
   // Sales
-  CAN_VIEW_SALES: "can_view_sales",
-  CAN_MANAGE_BUSINESSES: "can_manage_businesses",
-  CAN_MANAGE_ORDERS: "can_manage_orders",
-  CAN_MANAGE_PRODUCTS: "can_manage_products",
-  CAN_IMPORT_SALES: "can_import_sales",
+  CAN_VIEW_SALES_OVERVIEW: "can_view_sales_overview",
+  CAN_VIEW_CUSTOMERS: "can_view_customers",
+  CAN_ADD_CUSTOMERS: "can_add_customers",
+  CAN_EDIT_CUSTOMERS: "can_edit_customers",
+  CAN_DELETE_CUSTOMERS: "can_delete_customers",
+  CAN_VIEW_ORDERS: "can_view_orders",
+  CAN_ADD_ORDERS: "can_add_orders",
+  CAN_EDIT_ORDERS: "can_edit_orders",
+  CAN_CANCEL_ORDERS: "can_cancel_orders",
+  CAN_DELIVER_ORDERS: "can_deliver_orders",
+  CAN_DELETE_ORDERS: "can_delete_orders",
+  CAN_VIEW_PRODUCTS: "can_view_products",
+  CAN_ADD_PRODUCTS: "can_add_products",
+  CAN_EDIT_PRODUCTS: "can_edit_products",
+  CAN_CHANGE_STOCK: "can_change_stock",
+  CAN_DELETE_PRODUCTS: "can_delete_products",
   CAN_VIEW_REVENUE: "can_view_revenue",
-  CAN_DELETE_SALES: "can_delete_sales",
+  CAN_TAKE_PAYMENTS: "can_take_payments",
+  CAN_VOID_PAYMENTS: "can_void_payments",
+  CAN_IMPORT_SALES: "can_import_sales",
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -53,10 +66,11 @@ export type { MemberPermissions } from "@converra/shared";
  * Default permission presets for each role
  * Owner: All permissions
  * Admin: All permissions, subject to role hierarchy for team operations
- * Member (Agent): Basic messaging permissions
+ * Moderator: Daily messaging and sales work, without deletes or setup
+ * Member (Agent): Messaging, and taking orders
  */
 export const ROLE_PRESETS: Record<
-  "owner" | "admin" | "member",
+  "owner" | "admin" | "moderator" | "member",
   MemberPermissions
 > = ROLE_PERMISSION_PRESETS;
 
@@ -67,7 +81,7 @@ export async function getMemberWithPermissions(
   companyId: string,
   userId: string,
 ): Promise<{
-  role: "owner" | "admin" | "member";
+  role: "owner" | "admin" | "moderator" | "member";
   permissions: MemberPermissions;
 } | null> {
   const member = await db
@@ -81,7 +95,7 @@ export async function getMemberWithPermissions(
     return null;
   }
 
-  const role = member.role as "owner" | "admin" | "member";
+  const role = member.role as "owner" | "admin" | "moderator" | "member";
   const customPermissions = (member.permissions ||
     {}) as Partial<MemberPermissions>;
 
@@ -164,7 +178,7 @@ export async function updateMemberPermissions(
     throw new NotFoundError("Member");
   }
 
-  const role = member.role as "owner" | "admin" | "member";
+  const role = member.role as "owner" | "admin" | "moderator" | "member";
 
   // Cannot change owner's permissions
   if (role === "owner") {
@@ -208,7 +222,7 @@ export async function resetMemberPermissions(
     throw new NotFoundError("Member");
   }
 
-  const role = member.role as "owner" | "admin" | "member";
+  const role = member.role as "owner" | "admin" | "moderator" | "member";
 
   // Clear custom permissions
   await db
@@ -296,49 +310,128 @@ export function getPermissionDescriptions(): Array<{
     {
       key: PERMISSIONS.CAN_DELETE,
       name: "Delete Data",
-      description: "Can delete contacts and messages",
+      description: "Can delete messages and archived connections",
       category: "Data Management",
     },
     {
-      key: PERMISSIONS.CAN_VIEW_SALES,
-      name: "View Sales",
-      description: "Can open businesses, orders, products and the territory map",
+      key: PERMISSIONS.CAN_VIEW_SALES_OVERVIEW,
+      name: "View Sales Overview",
+      description:
+        "Can see the sales overview, and sales numbers on the dashboard",
       category: "Sales",
     },
     {
-      key: PERMISSIONS.CAN_MANAGE_BUSINESSES,
-      name: "Manage Businesses",
-      description: "Can add, edit, archive and link client businesses",
+      key: PERMISSIONS.CAN_VIEW_CUSTOMERS,
+      name: "View Customers",
+      description: "Can see customers and the territory map",
       category: "Sales",
     },
     {
-      key: PERMISSIONS.CAN_MANAGE_ORDERS,
-      name: "Manage Orders",
-      description: "Can record, edit and cancel orders",
+      key: PERMISSIONS.CAN_ADD_CUSTOMERS,
+      name: "Add Customers",
+      description: "Can add customers",
       category: "Sales",
     },
     {
-      key: PERMISSIONS.CAN_MANAGE_PRODUCTS,
-      name: "Manage Products",
-      description: "Can add, edit and archive products",
+      key: PERMISSIONS.CAN_EDIT_CUSTOMERS,
+      name: "Edit Customers",
+      description: "Can edit, archive and link customers",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_DELETE_CUSTOMERS,
+      name: "Delete Customers",
+      description: "Can permanently delete customers",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_VIEW_ORDERS,
+      name: "View Orders",
+      description: "Can see orders and the sales overview",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_ADD_ORDERS,
+      name: "Add Orders",
+      description: "Can take orders and approve AI orders",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_EDIT_ORDERS,
+      name: "Edit Orders",
+      description: "Can edit orders and move them between steps",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_CANCEL_ORDERS,
+      name: "Cancel Orders",
+      description: "Can cancel orders and mark them returned",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_DELIVER_ORDERS,
+      name: "Deliveries",
+      description: "Can assign riders, book couriers and record deliveries",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_DELETE_ORDERS,
+      name: "Delete Orders",
+      description: "Can permanently delete orders",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_VIEW_PRODUCTS,
+      name: "View Products",
+      description: "Can see products, prices and stock",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_ADD_PRODUCTS,
+      name: "Add Products",
+      description: "Can add products",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_EDIT_PRODUCTS,
+      name: "Edit Products",
+      description: "Can edit products and prices, and archive them",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_CHANGE_STOCK,
+      name: "Change Stock",
+      description: "Can change stock and mark products sold out",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_DELETE_PRODUCTS,
+      name: "Delete Products",
+      description: "Can permanently delete products",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_VIEW_REVENUE,
+      name: "View Payments and Totals",
+      description: "Can see the payments page and sales totals",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_TAKE_PAYMENTS,
+      name: "Record Payments",
+      description: "Can record payments and refunds",
+      category: "Sales",
+    },
+    {
+      key: PERMISSIONS.CAN_VOID_PAYMENTS,
+      name: "Undo Payments",
+      description: "Can take back a recorded payment",
       category: "Sales",
     },
     {
       key: PERMISSIONS.CAN_IMPORT_SALES,
       name: "Import Sales Data",
-      description: "Can import businesses and orders from Excel or CSV",
-      category: "Sales",
-    },
-    {
-      key: PERMISSIONS.CAN_VIEW_REVENUE,
-      name: "View Revenue",
-      description: "Can see revenue totals on the sales dashboard",
-      category: "Sales",
-    },
-    {
-      key: PERMISSIONS.CAN_DELETE_SALES,
-      name: "Delete Sales Records",
-      description: "Can permanently delete businesses, orders and products",
+      description: "Can import customers and orders from Excel or CSV",
       category: "Sales",
     },
   ];

@@ -817,15 +817,17 @@ export const ChatList = memo(function ChatList({
             >
               <Archive className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              onClick={() => setIsAddContactOpen(true)}
-              className="flex-shrink-0 rounded-full p-1.5 text-brand-700 dark:text-brand-300 transition-colors hover:bg-brand-700/10 dark:hover:bg-brand-700/20"
-              aria-label={t("contacts.addNew", "Add new contact")}
-              data-testid="add-contact-button"
-            >
-              <UserPlus className="h-4 w-4" aria-hidden="true" />
-            </button>
+            {can("can_send_messages") && (
+              <button
+                type="button"
+                onClick={() => setIsAddContactOpen(true)}
+                className="flex-shrink-0 rounded-full p-1.5 text-brand-700 dark:text-brand-300 transition-colors hover:bg-brand-700/10 dark:hover:bg-brand-700/20"
+                aria-label={t("contacts.addNew", "Add new contact")}
+                data-testid="add-contact-button"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1218,7 +1220,7 @@ export const ChatList = memo(function ChatList({
         )}
       </div>
 
-      {contextMenu && (
+      {contextMenu && can("can_send_messages") && (
         <ChatContextMenu
           x={contextMenu.x}
           y={contextMenu.y}

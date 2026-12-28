@@ -1,3 +1,4 @@
+import { isAdminRole } from "@converra/shared";
 import { randomBytes } from "node:crypto";
 import {
   configureTelegramWebhook,
@@ -217,7 +218,7 @@ channelAccountRoutes.post(
   zValidator("json", connectTelegramSchema),
   async (c) => {
     const { tenantDb, companyId, role, user } = getRouteContext(c);
-    if (role === "member") return forbidden(c);
+    if (!isAdminRole(role)) return forbidden(c);
     const authority = await getChannelSpineWorkspaceAuthority(companyId);
     if (
       authority.writeAuthority !== "neutral" ||
@@ -460,7 +461,7 @@ channelAccountRoutes.post(
  */
 channelAccountRoutes.post("/:id/disconnect", async (c) => {
   const { tenantDb, companyId, role } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   const account = await tenantDb
     .selectFrom("channel_accounts")
     .select(["id", "provider", "status", "archived_at", "external_account_id"])
@@ -558,7 +559,7 @@ channelAccountRoutes.post("/:id/disconnect", async (c) => {
  */
 channelAccountRoutes.post("/:id/resume", async (c) => {
   const { tenantDb, companyId, role } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   const account = await tenantDb
     .selectFrom("channel_accounts")
     .select(["id", "provider", "status", "archived_at", "external_account_id"])
@@ -734,7 +735,7 @@ channelAccountRoutes.patch(
   zValidator("json", renameChannelAccountSchema),
   async (c) => {
     const { tenantDb, role } = getRouteContext(c);
-    if (role === "member") return forbidden(c);
+    if (!isAdminRole(role)) return forbidden(c);
     const { displayName } = c.req.valid("json");
     const account = await tenantDb
       .selectFrom("channel_accounts")
@@ -783,7 +784,7 @@ channelAccountRoutes.patch(
 
 channelAccountRoutes.delete("/:id", async (c) => {
   const { tenantDb, companyId, role } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   const account = await tenantDb
     .selectFrom("channel_accounts")
     .select(["id", "provider", "status", "archived_at", "external_account_id"])
@@ -892,7 +893,7 @@ channelAccountRoutes.delete("/:id", async (c) => {
 
 channelAccountRoutes.post("/:id/purge", async (c) => {
   const { tenantDb, role, companyId, user } = getRouteContext(c);
-  if (role === "member") return forbidden(c);
+  if (!isAdminRole(role)) return forbidden(c);
   try {
     const accountId = c.req.param("id");
     const purged = await purgeArchivedChannelAccount(tenantDb, accountId);

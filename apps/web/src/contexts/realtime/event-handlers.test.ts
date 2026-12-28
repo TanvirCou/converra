@@ -11,13 +11,14 @@ import type {
 
 const handlers = new Map<string, RealtimeEventHandler>();
 /** Which channel each event was bound to, so the split stays asserted here. */
-const boundChannel = new Map<string, "company" | "user">();
+const boundChannel = new Map<string, string>();
 const toastPayloads: unknown[] = [];
 
 function record(channel: "company" | "user") {
   return (eventType: string, handler: RealtimeEventHandler) => {
     handlers.set(eventType, handler);
-    boundChannel.set(eventType, channel);
+    const bound = boundChannel.get(eventType);
+    boundChannel.set(eventType, bound ? `${bound}+${channel}` : channel);
     return () => handlers.delete(eventType);
   };
 }
@@ -234,12 +235,9 @@ describe("conversation events are bound to the user channel", () => {
   test("workspace control events stay on the company channel", () => {
     const cleanup = register(new QueryClient());
     try {
-      for (const eventType of ["notification:toast", "bulk_job:updated"]) {
-        expect([eventType, boundChannel.get(eventType)]).toEqual([
-          eventType,
-          "company",
-        ]);
-      }
+      expect(boundChannel.get("bulk_job:updated")).toBe("company");
+      // A toast about one conversation reaches only its viewers.
+      expect(boundChannel.get("notification:toast")).toBe("company+user");
     } finally {
       cleanup();
     }

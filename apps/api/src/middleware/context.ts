@@ -27,7 +27,7 @@ export interface RouteContext {
   /** User's permissions for the current company */
   permissions: MemberPermissions;
   /** User's role in the current company */
-  role: "owner" | "admin" | "member";
+  role: "owner" | "admin" | "moderator" | "member";
 }
 
 /**

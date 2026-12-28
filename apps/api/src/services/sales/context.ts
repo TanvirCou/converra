@@ -41,6 +41,20 @@ export class SalesError extends AppError {
   }
 }
 
+/**
+ * Stop a step inside an action that needs more than the action itself does.
+ * The scheduler and the courier's webhook have no member, and may do anything.
+ */
+export function requireAlso(
+  ctx: Pick<SalesContext, "permissions">,
+  permission: keyof MemberPermissions,
+  message: string,
+) {
+  if (ctx.permissions && !ctx.permissions[permission]) {
+    throw new SalesError(message, 403);
+  }
+}
+
 export const num = (value: string | number | null | undefined) =>
   value === null || value === undefined ? null : Number(value);
 

@@ -19,9 +19,11 @@ export const contactAiStatusKey = (contactId: string) =>
  */
 export function ContactAiToggle({ contactId }: { contactId: string }) {
   const queryClient = useQueryClient();
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, can } = useWorkspace();
   const subscription = useSubscription(activeWorkspace?.id).data;
-  const included = subscription?.features.includes("ai_agent") ?? false;
+  const included =
+    can("can_send_messages") &&
+    (subscription?.features.includes("ai_agent") ?? false);
   const { data } = useQuery({
     queryKey: contactAiStatusKey(contactId),
     queryFn: () => getContactAiStatus(contactId),

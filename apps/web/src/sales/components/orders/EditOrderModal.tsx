@@ -47,6 +47,8 @@ export interface EditableOrder {
 }
 
 interface EditOrderModalProps {
+  /** Whether this member may also cancel, or mark as returned. */
+  canCancel: boolean;
   isOpen: boolean;
   onClose: () => void;
   order: EditableOrder | null;
@@ -59,6 +61,7 @@ export default function EditOrderModal({
   onClose,
   order,
   products,
+  canCancel,
   onSuccess,
 }: EditOrderModalProps) {
   const router = useRouter();
@@ -503,8 +506,12 @@ export default function EditOrderModal({
               >
                 <option value={OrderStatus.PENDING}>🟡 Open (not finished)</option>
                 <option value={OrderStatus.COMPLETED}>🟢 Completed / Delivered</option>
-                <option value={OrderStatus.CANCELLED}>🔴 Cancelled Order</option>
-                <option value={OrderStatus.RETURNED}>⚪ Returned</option>
+                {(canCancel || order?.status === OrderStatus.CANCELLED) && (
+                  <option value={OrderStatus.CANCELLED}>🔴 Cancelled Order</option>
+                )}
+                {(canCancel || order?.status === OrderStatus.RETURNED) && (
+                  <option value={OrderStatus.RETURNED}>⚪ Returned</option>
+                )}
                 <option value={OrderStatus.PARTIAL}>🟠 Partial Delivery</option>
               </select>
               {fieldErrors.status && (

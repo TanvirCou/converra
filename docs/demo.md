@@ -1,6 +1,6 @@
 # Live demo
 
-The demo is the same app built another way: no server, no database and no login. A sample shop (Meghna Distribution, all names invented) runs inside the visitor's browser, and a refresh starts it over.
+The demo is at <https://converra.pages.dev>. It is the same app built another way: no server, no database and no login. A sample shop (Meghna Distribution, all names invented) runs inside the visitor's browser, and a refresh starts it over.
 
 ## How it differs from the full app
 

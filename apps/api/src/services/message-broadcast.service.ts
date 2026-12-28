@@ -20,6 +20,7 @@ import {
   broadcastToUsers,
   type ConversationRealtimeEventType,
   type UserFanOutOptions,
+  type UserRealtimeEventType,
 } from "../lib/realtime.js";
 import { getCompanyMemberPermissions } from "./company-membership.service.js";
 import type { MemberPermissions } from "./permission.service.js";
@@ -216,10 +217,31 @@ export async function broadcastToConversationViewers(
   }
 }
 
+/** Deliver an event to the members who hold a permission. */
+export async function broadcastToPermitted(
+  companyId: string,
+  permission: keyof MemberPermissions,
+  eventType: UserRealtimeEventType,
+  payload: unknown,
+  options: UserFanOutOptions = {},
+): Promise<void> {
+  try {
+    const recipients = (await getCompanyMemberPermissions(companyId))
+      .filter((member) => member.permissions[permission])
+      .map((member) => member.userId);
+    await broadcastToUsers(companyId, recipients, eventType, payload, options);
+  } catch (error) {
+    logger.error(
+      { err: formatError(error), companyId, permission, eventType },
+      "Failed to fan out event to permitted members",
+    );
+  }
+}
+
 export async function broadcastToContactViewers(
   companyId: string,
   contactId: string | null | undefined,
-  eventType: ConversationRealtimeEventType,
+  eventType: ConversationRealtimeEventType | "notification:toast",
   payload: unknown,
   options: ContactFanOutOptions = {},
 ): Promise<void> {

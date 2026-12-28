@@ -19,7 +19,7 @@ const EVENT_CONTRACT: Record<
     messageType: ["text", "image", "video", "audio", "document", "other"],
   },
   conversation_resolved: {},
-  teammate_invited: { role: ["admin", "member"] },
+  teammate_invited: { role: ["admin", "moderator", "member"] },
   quick_reply_used: {},
   broadcast_created: {
     delivery: ["immediate", "scheduled"],

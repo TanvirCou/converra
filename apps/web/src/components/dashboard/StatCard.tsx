@@ -44,8 +44,9 @@ const accentClasses: Record<StatCardColor, string> = {
 export interface StatCardOverviewProps {
   variant?: "overview";
   icon: ReactNode;
-  label: string;
-  value?: number;
+  label: ReactNode;
+  /** A number is shortened (12.3K); anything else is shown as it is. */
+  value?: ReactNode;
   isLoading: boolean;
   color?: StatCardColor;
 }
@@ -93,7 +94,7 @@ function OverviewStatCard({
   color = "default",
 }: StatCardOverviewProps) {
   return (
-    <div className="group relative overflow-hidden rounded-xl border border-brand-200/70 brand-surface p-4 shadow-[0_1px_1px_rgba(16,44,36,0.03)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-[#bdcbc8] hover:shadow-[0_8px_24px_rgba(16,44,36,0.08)] dark:border-dark-border dark:hover:border-[#435b55]">
+    <div className="group relative h-full overflow-hidden rounded-xl border border-brand-200/70 brand-surface p-4 shadow-[0_1px_1px_rgba(16,44,36,0.03)] transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-[#bdcbc8] hover:shadow-[0_8px_24px_rgba(16,44,36,0.08)] dark:border-dark-border dark:hover:border-[#435b55]">
       <span
         className={cn(
           "absolute inset-x-0 top-0 h-0.5 opacity-80",
@@ -115,7 +116,7 @@ function OverviewStatCard({
         <Skeleton className="mt-1.5 h-8 w-16" />
       ) : (
         <p className="mt-1 text-2xl font-semibold tracking-[-0.02em] text-[#203b35] tabular-nums dark:text-dark-text-primary">
-          {value !== undefined ? formatNumber(value) : "-"}
+          {typeof value === "number" ? formatNumber(value) : (value ?? "-")}
         </p>
       )}
     </div>

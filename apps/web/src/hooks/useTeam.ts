@@ -48,7 +48,7 @@ export type Invitation = CompanyInvitation;
 
 export interface CompanyMembersQuery {
   search?: string;
-  role?: "all" | "owner" | "admin" | "member";
+  role?: "all" | "owner" | "admin" | "moderator" | "member";
   limit?: number;
   offset?: number;
 }
@@ -65,7 +65,7 @@ export interface CompanyMembersPage {
 
 export interface PendingInvitationsQuery {
   search?: string;
-  role?: "all" | "admin" | "member";
+  role?: "all" | "admin" | "moderator" | "member";
   limit?: number;
   offset?: number;
 }
@@ -164,7 +164,7 @@ export function useInviteMember() {
     }: {
       companyId: string;
       email: string;
-      role?: "admin" | "member";
+      role?: "admin" | "moderator" | "member";
       permissions?: Partial<MemberPermissions>;
       password?: string;
     }) => {
@@ -243,7 +243,7 @@ export function useUpdateMemberRole() {
     }: {
       companyId: string;
       userId: string;
-      role: "admin" | "member";
+      role: "admin" | "moderator" | "member";
     }) => {
       return api.patch<CompanyMember>(
         `/companies/${companyId}/members/${userId}`,
@@ -337,7 +337,7 @@ export function useInvitationByToken(token: string | null) {
         email: string;
         companyName: string;
         invitedBy: string;
-        role: "admin" | "member";
+        role: "admin" | "moderator" | "member";
         permissions: Partial<MemberPermissions>;
         effectivePermissions: MemberPermissions;
         expiresAt: string;

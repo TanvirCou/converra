@@ -28,7 +28,6 @@ let realtimeClientId: string | undefined;
 /** Workspace-wide control events, delivered on the shared company channel. */
 export type CompanyRealtimeEventType =
   | "bulk_job:updated"
-  | "qr"
   | "connected"
   | "disconnected"
   | "connection:status"
@@ -37,7 +36,6 @@ export type CompanyRealtimeEventType =
   | "sync:complete"
   | "sync:interrupted"
   | "notification:toast"
-  | "status"
   | "labels:updated"
   | "catalogs:updated"
   | "command:failed";
@@ -66,11 +64,14 @@ export type ConversationRealtimeEventType =
   | "conversation:read"
   | "conversation:updated"
   | "order_draft:updated"
+  | "status"
   | "group:updated";
 
 /** Events the server addresses to this user's own channel. */
 export type UserRealtimeEventType =
   | "notification:new"
+  | "notification:toast"
+  | "qr"
   | ConversationRealtimeEventType;
 export type RealtimeEventType =
   | CompanyRealtimeEventType

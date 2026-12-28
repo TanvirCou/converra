@@ -53,6 +53,7 @@ interface GoogleMapProps {
   mapId?: string;
   focusId?: string;
   canAddBusiness?: boolean;
+  canEditBusiness?: boolean;
 }
 
 function clientMarkerTitle(pt: UnifiedMapPoint) {
@@ -71,6 +72,7 @@ export default function GoogleMapClient({
   mapId,
   focusId,
   canAddBusiness = true,
+  canEditBusiness = true,
 }: GoogleMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapCanvasRef = useRef<HTMLDivElement>(null);
@@ -1158,6 +1160,7 @@ export default function GoogleMapClient({
       };
       const content = buildMapPopup(pt, {
         canAddBusiness,
+        canEditBusiness,
         onView: () => {
           closePopup();
           leaveFullscreen();
@@ -1233,7 +1236,7 @@ export default function GoogleMapClient({
       activeInfoWindowRef.current = infoWindow;
       currentOpenPointIdRef.current = pt.id;
     },
-    [handleCalculateRoute, canAddBusiness, router], // eslint-disable-line react-hooks/exhaustive-deps
+    [handleCalculateRoute, canAddBusiness, canEditBusiness, router], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // Render / sync green DB client markers (reconciled differentially to preserve open popups)

@@ -22,6 +22,7 @@ import {
   type PaymentsOverview,
   productUnitPrice,
   type RiderDay,
+  type SalesToday,
   type StockMovement,
   type StockOverview,
 } from "@converra/shared";
@@ -809,6 +810,22 @@ function groupOrders(keyOf: (o: Order) => string) {
     groups.set(key, [...(groups.get(key) ?? []), o]);
   }
   return groups;
+}
+
+export function getSalesToday(): SalesToday {
+  const today = dayOf(new Date());
+  const sold = sales.orders.filter(
+    (o) =>
+      o.status !== "CANCELLED" &&
+      o.status !== "RETURNED" &&
+      dayOf(o.orderedAt ?? o.createdAt) === today,
+  );
+  return {
+    soldTodayBdt: revenueOf(sold),
+    openOrders: getOrderBoard().total,
+    dueBdt: getPaymentsOverview("today").totalDueBdt,
+    aiOrders: getOrderDrafts().open.length,
+  };
 }
 
 export function getDashboardKPIs(): DashboardKPIData {

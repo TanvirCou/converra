@@ -230,7 +230,8 @@ function NotificationPanel({
       </div>
 
       {/* Content */}
-      <ScrollArea className="flex-1">
+      {/* Radix lays its content out as a table, which long messages widen. */}
+      <ScrollArea className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
         {isLoading ? (
           <NotificationListSkeleton density="compact" rows={4} />
         ) : error ? (
@@ -377,7 +378,7 @@ export const NotificationCenter = memo(function NotificationCenter({
         {unreadCount > 0 && (
           <Badge
             variant="destructive"
-            className="absolute -top-1 -right-1 h-5 min-w-5 px-1.5 text-[10px] font-bold tabular-nums rounded-full border-2 border-white dark:border-dark-elevated shadow-sm"
+            className="pointer-events-none absolute left-1/2 top-0 h-4 min-w-4 justify-center rounded-full border-0 px-1 text-[10px] font-bold leading-none tabular-nums"
             data-testid="notification-badge"
           >
             {unreadCount > 99 ? "99+" : unreadCount}

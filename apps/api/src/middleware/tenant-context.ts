@@ -1,3 +1,4 @@
+import { ROLE_RANK } from "@converra/shared";
 import { Context, Next } from "hono";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -16,7 +17,7 @@ import { assertWorkspaceAccess } from "../services/billing/entitlements.service.
 declare module "hono" {
   interface ContextVariableMap {
     companyId: string;
-    companyRole: "owner" | "admin" | "member";
+    companyRole: "owner" | "admin" | "moderator" | "member";
     companyPermissions: MemberPermissions;
     tenantDb: Kysely<TenantDatabase>;
   }
@@ -49,7 +50,7 @@ export interface TenantContextOptions {
   /**
    * Minimum required role to access this tenant
    */
-  requiredRole?: "owner" | "admin" | "member";
+  requiredRole?: "owner" | "admin" | "moderator" | "member";
 
   /**
    * Skip the subscription check. Only for routes that must work while a
@@ -134,13 +135,7 @@ export function tenantMiddleware(options: TenantContextOptions = {}) {
 
     // Check role hierarchy if required
     if (opts.requiredRole) {
-      const roleHierarchy: Record<string, number> = {
-        owner: 3,
-        admin: 2,
-        member: 1,
-      };
-
-      if (roleHierarchy[role] < roleHierarchy[opts.requiredRole]) {
+      if (ROLE_RANK[role] < ROLE_RANK[opts.requiredRole]) {
         throw new HTTPException(403, {
           message: `This action requires ${opts.requiredRole} role or higher`,
         });
@@ -166,7 +161,7 @@ export function tenantMiddleware(options: TenantContextOptions = {}) {
  */
 export function tenantFromParam(
   paramName: string = "id",
-  requiredRole?: "owner" | "admin" | "member",
+  requiredRole?: "owner" | "admin" | "moderator" | "member",
 ) {
   return tenantMiddleware({
     source: "param",
@@ -181,7 +176,7 @@ export function tenantFromParam(
  */
 export function tenantFromHeader(
   headerName: string = "X-Company-ID",
-  requiredRole?: "owner" | "admin" | "member",
+  requiredRole?: "owner" | "admin" | "moderator" | "member",
 ) {
   return tenantMiddleware({
     source: "header",

@@ -1,7 +1,4 @@
-import {
-  type MemberPermissions,
-  ROLE_PERMISSION_PRESETS,
-} from "@converra/shared";
+import { type MemberPermissions, resolvePermissions } from "@converra/shared";
 
 /**
  * Resolve role defaults plus member-specific overrides.
@@ -11,18 +8,10 @@ import {
  * cycle.
  */
 export function getEffectivePermissions(
-  role: "owner" | "admin" | "member",
+  role: "owner" | "admin" | "moderator" | "member",
   customPermissions: Partial<MemberPermissions> = {},
 ): MemberPermissions {
-  const roleDefaults = ROLE_PERMISSION_PRESETS[role];
-
-  // Owner permissions cannot be weakened by per-member overrides.
-  if (role === "owner") return roleDefaults;
-
-  return {
-    ...roleDefaults,
-    ...customPermissions,
-  };
+  return resolvePermissions(role, customPermissions);
 }
 
 export type { MemberPermissions } from "@converra/shared";

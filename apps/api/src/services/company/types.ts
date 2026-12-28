@@ -25,7 +25,7 @@ export interface CompanyMember {
   id: string;
   user_id: string;
   company_id: string;
-  role: "owner" | "admin" | "member";
+  role: "owner" | "admin" | "moderator" | "member";
   permissions: Record<string, unknown>;
   invited_by: string | null;
   joined_at: Date;
@@ -41,7 +41,7 @@ export interface Invitation {
   id: string;
   company_id: string;
   email: string;
-  role: "admin" | "member";
+  role: "admin" | "moderator" | "member";
   permissions: Partial<import("@converra/shared").MemberPermissions>;
   token: string;
   invited_by: string;
@@ -76,7 +76,7 @@ export interface UpdateCompanyInput {
  */
 export interface InviteMemberInput {
   email: string;
-  role?: "admin" | "member";
+  role?: "admin" | "moderator" | "member";
   password?: string;
   permissions?: Partial<import("@converra/shared").MemberPermissions>;
 }
@@ -97,7 +97,7 @@ export interface InvitationPreview {
   email: string;
   companyName: string;
   invitedBy: string;
-  role: "admin" | "member";
+  role: "admin" | "moderator" | "member";
   permissions: Partial<import("@converra/shared").MemberPermissions>;
   effectivePermissions: import("@converra/shared").MemberPermissions;
   expiresAt: Date;
@@ -108,6 +108,6 @@ export interface InvitationPreview {
  * Company with user's role attached
  */
 export interface CompanyWithRole extends Company {
-  role: "owner" | "admin" | "member";
+  role: "owner" | "admin" | "moderator" | "member";
   permissions: import("@converra/shared").MemberPermissions;
 }

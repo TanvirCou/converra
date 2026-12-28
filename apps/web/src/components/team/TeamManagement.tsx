@@ -25,7 +25,7 @@ export function TeamManagement({
   const [showInviteForm, setShowInviteForm] = useState(false);
   const [memberSearch, setMemberSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<
-    "all" | "owner" | "admin" | "member"
+    "all" | "owner" | "admin" | "moderator" | "member"
   >("all");
   const members = useCompanyMembers(canManageTeam ? companyId : null);
   const invitations = usePendingInvitations(canInvite ? companyId : null);

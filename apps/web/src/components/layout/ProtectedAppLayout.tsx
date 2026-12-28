@@ -453,9 +453,11 @@ export function ProtectedAppLayout() {
                 <button
                   type="button"
                   onClick={() => void logout()}
-                  className="flex h-9 w-full items-center gap-2 border-t border-white/10 px-3 text-xs font-medium text-brand-100 transition-colors hover:bg-red-400/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-300"
+                  className="flex h-10 w-full items-center gap-3 border-t border-white/10 px-2.5 text-sm font-medium text-brand-100 transition-colors hover:bg-red-400/10 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-300"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="flex w-10 shrink-0 justify-center">
+                    <LogOut className="h-[18px] w-[18px]" />
+                  </span>
                   {t("nav.signOut", "Sign out")}
                 </button>
               </div>

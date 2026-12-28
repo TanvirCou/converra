@@ -34,6 +34,40 @@ describe("audit summaries", () => {
     ).toBe("Maya Chen changed John Doe's role from Member to Admin.");
   });
 
+  test("says what access, sessions and deleted messages came to", () => {
+    const say = (
+      action: AuditLog["action"],
+      details: Record<string, unknown> | null,
+    ) => formatAuditSummary(auditLog({ action, details }));
+    const memberName = "John Doe";
+    expect(
+      say("member.permissions_changed", {
+        memberName,
+        given: "Export Data",
+        taken: "Send Messages",
+      }),
+    ).toBe(
+      "Maya Chen changed John Doe's access. Given: Export Data. Taken: Send Messages.",
+    );
+    expect(
+      say("member.permissions_changed", { memberName, taken: "Export Data" }),
+    ).toBe("Maya Chen took access from John Doe: Export Data.");
+    expect(say("member.left", { memberName })).toBe(
+      "Maya Chen left the workspace.",
+    );
+    expect(say("user.login", null)).toBe("Maya Chen signed in.");
+    expect(say("user.logout", null)).toBe("Maya Chen signed out.");
+    expect(say("user.logout", { otherDevices: 2 })).toBe(
+      "Maya Chen signed out other devices: 2.",
+    );
+    expect(
+      say("message.deleted", { contactName: "Rima", messageCount: 1 }),
+    ).toBe("Maya Chen deleted a message in the chat with Rima.");
+    expect(
+      say("message.deleted", { contactName: "Rima", messageCount: 3 }),
+    ).toBe("Maya Chen deleted 3 messages in the chat with Rima.");
+  });
+
   test("uses a safe system fallback when no actor is available", () => {
     expect(
       formatAuditSummary(

@@ -27,7 +27,7 @@ import { WorkspaceAvatar } from "./WorkspaceAvatar";
 
 export { workspaceMonogram } from "./WorkspaceAvatar";
 
-function roleLabel(role: "owner" | "admin" | "member") {
+function roleLabel(role: "owner" | "admin" | "moderator" | "member") {
   return role === "admin"
     ? "Administrator"
     : `${role[0].toUpperCase()}${role.slice(1)}`;

@@ -28,6 +28,9 @@ messageRoutes.use("/*", tenantMiddleware());
 // (POST /scheduled, GET /scheduled, DELETE /scheduled/:id)
 messageRoutes.route("/", scheduledRoutes);
 
+// Mount batch routes before the :id routes, which would read "batch" as an id
+messageRoutes.route("/batch", batchRoutes);
+
 // Mount fetch routes at root level (GET /, GET /starred)
 messageRoutes.route("/", fetchRoutes);
 
@@ -39,6 +42,3 @@ messageRoutes.route("/", actionRoutes);
 
 // Mount reaction routes at root level (POST /:id/reaction, DELETE /:id/reaction)
 messageRoutes.route("/", reactionRoutes);
-
-// Mount batch routes under /batch
-messageRoutes.route("/batch", batchRoutes);

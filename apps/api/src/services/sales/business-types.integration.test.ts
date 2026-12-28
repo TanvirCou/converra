@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@converra/database";
-import { BUSINESS_TYPES, type ChatOrderInput } from "@converra/shared";
+import {
+  BUSINESS_TYPES,
+  type ChatOrderInput,
+  ROLE_PERMISSION_PRESETS,
+} from "@converra/shared";
 import { sql } from "kysely";
 import {
   clearTenantConnection,
@@ -71,7 +75,7 @@ describe("business types", () => {
       companyId,
       userId: crypto.randomUUID(),
       role: "owner",
-      permissions: { can_manage_businesses: true } as never,
+      permissions: ROLE_PERMISSION_PRESETS.owner,
       entitlements: {
         planName: "Test",
         limits: { businesses: null, ordersPerMonth: null },

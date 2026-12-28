@@ -31,6 +31,7 @@ import { requireVisibleContact, requireVisibleWorkflow } from "./read.js";
 export const schedulingTools: McpToolDefinition[] = [
   {
     name: "create_contact",
+    permission: "can_send_messages",
     description:
       "Create a contact without sending a message or opening a conversation. Reuses a matching contact on the selected connection without changing its name or notes. The number is not checked against WhatsApp's registry. Use list_connections to select the sender, then add notes/tags. Before scheduling a first message, use update_conversation_state with action 'open'.",
     scope: "write",

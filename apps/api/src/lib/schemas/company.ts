@@ -1,3 +1,7 @@
+import {
+  GRANTABLE_PERMISSIONS,
+  type GrantablePermission,
+} from "@converra/shared";
 import { z } from "zod";
 import { paginationSchema } from "../schemas.js";
 
@@ -64,7 +68,7 @@ export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
  * Schema for updating member role
  */
 export const updateMemberRoleSchema = z.object({
-  role: z.enum(["admin", "member"]),
+  role: z.enum(["admin", "moderator", "member"]),
 });
 
 export type UpdateMemberRoleInput = z.infer<typeof updateMemberRoleSchema>;
@@ -72,7 +76,7 @@ export type UpdateMemberRoleInput = z.infer<typeof updateMemberRoleSchema>;
 /** Query parameters for the server-driven workspace member table. */
 export const listCompanyMembersQuerySchema = paginationSchema.extend({
   search: z.string().trim().max(160).optional().default(""),
-  role: z.enum(["all", "owner", "admin", "member"]).optional().default("all"),
+  role: z.enum(["all", "owner", "admin", "moderator", "member"]).optional().default("all"),
 });
 
 export type ListCompanyMembersQuery = z.infer<
@@ -82,7 +86,7 @@ export type ListCompanyMembersQuery = z.infer<
 /** Query parameters for the server-driven pending invitations table. */
 export const listCompanyInvitationsQuerySchema = paginationSchema.extend({
   search: z.string().trim().max(160).optional().default(""),
-  role: z.enum(["all", "admin", "member"]).optional().default("all"),
+  role: z.enum(["all", "admin", "moderator", "member"]).optional().default("all"),
 });
 
 export type ListCompanyInvitationsQuery = z.infer<
@@ -92,33 +96,21 @@ export type ListCompanyInvitationsQuery = z.infer<
 /**
  * Schema for workspace permission overrides
  */
-export const updateMemberPermissionsSchema = z.object({
-  can_view_all_chats: z.boolean().optional(),
-  can_send_messages: z.boolean().optional(),
-  can_send_bulk_messages: z.boolean().optional(),
-  can_assign_contacts: z.boolean().optional(),
-  can_manage_team: z.boolean().optional(),
-  can_invite: z.boolean().optional(),
-  can_manage_connections: z.boolean().optional(),
-  can_view_dashboard: z.boolean().optional(),
-  can_view_audit: z.boolean().optional(),
-  can_export: z.boolean().optional(),
-  can_delete: z.boolean().optional(),
-  can_view_sales: z.boolean().optional(),
-  can_manage_businesses: z.boolean().optional(),
-  can_manage_orders: z.boolean().optional(),
-  can_manage_products: z.boolean().optional(),
-  can_import_sales: z.boolean().optional(),
-  can_view_revenue: z.boolean().optional(),
-  can_delete_sales: z.boolean().optional(),
-});
+export const updateMemberPermissionsSchema = z
+  .object(
+    Object.fromEntries(
+      GRANTABLE_PERMISSIONS.map((key) => [key, z.boolean().optional()]),
+    ) as Record<GrantablePermission, z.ZodOptional<z.ZodBoolean>>,
+  )
+  // A page from before a permission was split must not seem to save it.
+  .strict();
 
 /**
  * Schema for inviting a member
  */
 export const inviteMemberSchema = z.object({
   email: z.string().email("Invalid email address"),
-  role: z.enum(["admin", "member"]).default("member"),
+  role: z.enum(["admin", "moderator", "member"]).default("member"),
   password: z.string().min(6).optional(),
   permissions: updateMemberPermissionsSchema.optional(),
 });

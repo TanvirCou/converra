@@ -22,7 +22,7 @@ export type JsonPrimitive = boolean | number | string | null;
 
 export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
-export type MemberRole = "admin" | "member" | "owner";
+export type MemberRole = "admin" | "member" | "moderator" | "owner";
 
 export type MessageStatus = "delivered" | "failed" | "pending" | "read" | "sent";
 

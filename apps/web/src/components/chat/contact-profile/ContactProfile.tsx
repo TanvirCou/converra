@@ -52,7 +52,7 @@ export function ContactProfile({
   onSelectThread,
 }: ContactProfileProps) {
   const { t } = useTranslation();
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, can } = useWorkspace();
 
   const { data: contact, isLoading, error } = useContact(contactId);
   const { data: channelConversation, isLoading: isConversationLoading } =
@@ -171,25 +171,27 @@ export function ContactProfile({
             {contact ? <BlockStatusSection contact={contact} /> : null}
             <ArchiveStatusSection contact={contact ?? profileContact} />
 
-            <RightPanelSection title={t("export.title", "Export")}>
-              <div className="flex items-center justify-between">
-                <p className="text-sm text-gray-600 dark:text-dark-text-secondary">
-                  {t(
-                    "contacts.downloadConversation",
-                    "Download this conversation as CSV or JSON",
-                  )}
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setShowExportDialog(true)}
-                  className="gap-1 dark:border-dark-border dark:text-dark-text-primary dark:hover:bg-dark-tertiary"
-                >
-                  <Download className="h-4 w-4" />
-                  Export
-                </Button>
-              </div>
-            </RightPanelSection>
+            {can("can_export") && (
+              <RightPanelSection title={t("export.title", "Export")}>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm text-gray-600 dark:text-dark-text-secondary">
+                    {t(
+                      "contacts.downloadConversation",
+                      "Download this conversation as CSV or JSON",
+                    )}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowExportDialog(true)}
+                    className="gap-1 dark:border-dark-border dark:text-dark-text-primary dark:hover:bg-dark-tertiary"
+                  >
+                    <Download className="h-4 w-4" />
+                    Export
+                  </Button>
+                </div>
+              </RightPanelSection>
+            )}
 
             <ExportDialog
               open={showExportDialog}

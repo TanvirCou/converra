@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 import { db } from "@converra/database";
+import { ROLE_PERMISSION_PRESETS } from "@converra/shared";
 import { sql } from "kysely";
 import {
   clearTenantConnection,
@@ -89,7 +90,7 @@ describe("booking a courier", () => {
       companyId,
       userId: crypto.randomUUID(),
       role: "owner",
-      permissions: { can_view_revenue: true } as never,
+      permissions: ROLE_PERMISSION_PRESETS.owner,
       entitlements: {
         planName: "Test",
         limits: { businesses: null, ordersPerMonth: null },

@@ -268,7 +268,7 @@ function Riders({ riders }: { riders: Rider[] }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
-              {rider.cashBdt > 0 && (
+              {can("can_take_payments") && rider.cashBdt > 0 && (
                 <Button
                   size="sm"
                   aria-label={`Receive cash from ${rider.name}`}

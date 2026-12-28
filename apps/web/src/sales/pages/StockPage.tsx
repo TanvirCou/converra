@@ -38,7 +38,7 @@ const count = (value: number, unit: string | null) =>
 export function StockPage() {
   const stock = useStock();
   const { can } = useWorkspace();
-  const canChange = can("can_manage_products");
+  const canChange = can("can_change_stock");
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Product | null>(null);
   const matches = <T extends { name: string }>(products: T[]) =>

@@ -9,6 +9,7 @@ import {
   addDays,
   type CompanyMemberRole,
   type MemberPermissions,
+  ROLE_RANK,
   toDbDate,
 } from "@converra/shared";
 import { randomBytes } from "crypto";
@@ -46,23 +47,17 @@ const logger = createLogger("CompanyInvitations");
 
 type InvitationEmailSender = typeof sendInvitationEmail;
 
-const roleRank: Record<CompanyMemberRole, number> = {
-  owner: 3,
-  admin: 2,
-  member: 1,
-};
-
-/** Invitations may create only roles at or below the inviter's own rank. */
+/** Nobody gives a role above their own, by inviting or by changing one. */
 export function canInviteRole(
   inviterRole: CompanyMemberRole,
   invitedRole: Exclude<CompanyMemberRole, "owner">,
 ): boolean {
-  return roleRank[inviterRole] >= roleRank[invitedRole];
+  return ROLE_RANK[inviterRole] >= ROLE_RANK[invitedRole];
 }
 
 /** Store only permission values that differ from the selected role preset. */
 export function normalizeInvitationPermissions(
-  role: "admin" | "member",
+  role: "admin" | "moderator" | "member",
   requested: Partial<MemberPermissions> = {},
 ): Partial<MemberPermissions> {
   const overrides: Partial<MemberPermissions> = {};
@@ -78,7 +73,7 @@ export function normalizeInvitationPermissions(
 async function authorizeInvitation(
   companyId: string,
   inviterId: string,
-  role: "admin" | "member",
+  role: "admin" | "moderator" | "member",
   requestedPermissions?: Partial<MemberPermissions>,
 ): Promise<Partial<MemberPermissions>> {
   const inviter = await getMemberWithPermissions(companyId, inviterId);
@@ -304,7 +299,7 @@ export async function getPendingInvitations(
 
 export interface ListPendingInvitationsOptions {
   search?: string;
-  role?: "all" | "admin" | "member";
+  role?: "all" | "admin" | "moderator" | "member";
   limit: number;
   offset: number;
 }

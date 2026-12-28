@@ -135,14 +135,14 @@ describe("authorization policy integration", () => {
     ).toBe(true);
   });
 
-  test("member effective permissions come from the shared preset: full chat/messaging and contact management, nothing else", () => {
+  test("member effective permissions come from the shared preset", () => {
     const permissions = getEffectivePermissions("member");
 
     expect(permissions).toEqual(ROLE_PRESETS.member);
     expect(permissions).toEqual({
       can_view_all_chats: true,
       can_send_messages: true,
-      can_send_bulk_messages: true,
+      can_send_bulk_messages: false,
       can_assign_contacts: true,
       can_manage_team: false,
       can_invite: false,
@@ -152,21 +152,35 @@ describe("authorization policy integration", () => {
       can_export: false,
       can_delete: false,
       can_view_sales: true,
-      can_manage_businesses: false,
-      can_manage_orders: false,
-      can_manage_products: false,
-      can_import_sales: false,
+      can_view_sales_overview: false,
+      can_view_customers: true,
+      can_add_customers: true,
+      can_edit_customers: false,
+      can_delete_customers: false,
+      can_view_orders: true,
+      can_add_orders: true,
+      can_edit_orders: false,
+      can_cancel_orders: false,
+      can_deliver_orders: false,
+      can_delete_orders: false,
+      can_view_products: true,
+      can_add_products: false,
+      can_edit_products: false,
+      can_change_stock: false,
+      can_delete_products: false,
       can_view_revenue: false,
-      can_delete_sales: false,
+      can_take_payments: false,
+      can_void_payments: false,
+      can_import_sales: false,
     });
   });
 
   test("a per-member override still narrows a member default", () => {
     expect(
-      getEffectivePermissions("member", { can_send_bulk_messages: false }),
+      getEffectivePermissions("member", { can_view_all_chats: false }),
     ).toMatchObject({
-      can_send_bulk_messages: false,
-      can_view_all_chats: true,
+      can_view_all_chats: false,
+      can_send_messages: true,
     });
   });
 

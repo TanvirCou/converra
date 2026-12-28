@@ -89,6 +89,20 @@ export default function DashboardCharts({
     }));
   };
 
+  // The scale and the pointer label of a chart are hidden and shown together.
+  const chartMask = (key: string, isMoney: boolean) => {
+    const masked = isMoney && isMasked(key);
+    return {
+      label: masked ? "blur-xs opacity-70" : "",
+      scale: isMoney
+        ? {
+            onClick: () => toggleMetric(key),
+            className: `cursor-pointer ${masked ? "blur-xs" : ""}`,
+          }
+        : {},
+    };
+  };
+
   const togglePrivacyMode = () => {
     const nextState = !isPrivacyActive;
     setIsPrivacyActive(nextState);
@@ -115,6 +129,8 @@ export default function DashboardCharts({
   const innerH = chartH - padTop - padBottom;
 
   const effectiveTrendMetric = isAdmin ? trendMetric : "orders";
+  const trendMask = chartMask("trend_scale", effectiveTrendMetric === "revenue");
+  const districtMask = chartMask("district_scale", isAdmin);
 
   const trendValues = monthlyTrend.map((m) =>
     effectiveTrendMetric === "revenue" ? m.revenue : m.orders
@@ -230,7 +246,7 @@ export default function DashboardCharts({
   const topDistrict = districtSales[0] || null;
 
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="@container space-y-8 animate-fade-in">
       {/* ── Unified Executive / Operations KPI Command Bar ─────────────────── */}
       <div className="space-y-3">
         {/* Header toolbar */}
@@ -281,7 +297,7 @@ export default function DashboardCharts({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @6xl:grid-cols-4">
           {/* Metric 1: Gross Revenue (Completed orders only) */}
           <div className="group rounded-2xl border border-brand-200/70 dark:border-slate-800 brand-surface p-5 shadow-sm hover:shadow-md transition-all hover:border-brand-500/30">
             <div className="flex items-center justify-between">
@@ -318,7 +334,7 @@ export default function DashboardCharts({
                       {formatBDT(totalRevenue)}
                     </ConfidentialSpoiler>
                   </div>
-                  <div className="mt-2 flex items-center justify-between text-xs">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-mono text-slate-500 dark:text-slate-400">
                       <ConfidentialSpoiler
                         hidden={isMasked("gross_rev_full")}
@@ -331,9 +347,20 @@ export default function DashboardCharts({
                     {pendingRevenue > 0 ? (
                       <span
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/20"
-                        title={`৳ ${pendingRevenue.toLocaleString("en-US")} in pending orders`}
+                        title={
+                          isMasked("pipeline")
+                            ? undefined
+                            : `৳ ${pendingRevenue.toLocaleString("en-US")} in pending orders`
+                        }
                       >
-                        <span>Pipeline: ৳ {Math.round(pendingRevenue / 1000)}k</span>
+                        <span>Pipeline:</span>
+                        <ConfidentialSpoiler
+                          hidden={isMasked("pipeline")}
+                          onToggle={() => toggleMetric("pipeline")}
+                          accentColor="#d18b35"
+                        >
+                          ৳ {Math.round(pendingRevenue / 1000)}k
+                        </ConfidentialSpoiler>
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-400 border border-brand-200 dark:border-brand-500/20">
@@ -348,7 +375,7 @@ export default function DashboardCharts({
                   <div className="text-2xl font-extrabold text-slate-400 dark:text-slate-500 tracking-widest font-mono select-none">
                     ••••••••••
                   </div>
-                  <div className="mt-2 flex items-center justify-between text-xs">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-400 dark:text-slate-500 flex items-center gap-1">
                       <Lock className="w-3 h-3 text-amber-500" />
                       <span>Admin Access Only</span>
@@ -386,7 +413,7 @@ export default function DashboardCharts({
                   totalOrders.toLocaleString("en-US")
                 )}
               </div>
-              <div className="mt-2 flex items-center justify-between text-xs">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 {isAdmin ? (
                   <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
                     <span>Avg Completed:</span>
@@ -437,7 +464,7 @@ export default function DashboardCharts({
                   totalBusinesses.toLocaleString("en-US")
                 )}
               </div>
-              <div className="mt-2 flex items-center justify-between text-xs">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-slate-500 dark:text-slate-400">
                   {totalProducts} Catalog SKUs
                 </span>
@@ -463,7 +490,7 @@ export default function DashboardCharts({
               <div className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
                 {topDistrict ? topDistrict.district : "None"}
               </div>
-              <div className="mt-2 flex items-center justify-between text-xs">
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 {isAdmin ? (
                   <>
                     <span className="text-slate-500 dark:text-slate-400 font-mono">
@@ -608,20 +635,22 @@ export default function DashboardCharts({
                       className="text-slate-200 dark:text-slate-800"
                       strokeWidth="1"
                     />
-                    <text
-                      x={padLeft - 10}
-                      y={y + 3.5}
-                      textAnchor="end"
-                      className="text-[10px] fill-slate-400 dark:fill-slate-500 font-mono"
-                    >
-                      {effectiveTrendMetric === "revenue"
-                        ? labelVal >= 1000000
-                          ? `${(labelVal / 1000000).toFixed(1)}M`
-                          : labelVal >= 1000
-                          ? `${Math.round(labelVal / 1000)}k`
-                          : labelVal
-                        : Math.round(labelVal)}
-                    </text>
+                    <g {...trendMask.scale}>
+                      <text
+                        x={padLeft - 10}
+                        y={y + 3.5}
+                        textAnchor="end"
+                        className="text-[10px] fill-slate-400 dark:fill-slate-500 font-mono"
+                      >
+                        {effectiveTrendMetric === "revenue"
+                          ? labelVal >= 1000000
+                            ? `${(labelVal / 1000000).toFixed(1)}M`
+                            : labelVal >= 1000
+                            ? `${Math.round(labelVal / 1000)}k`
+                            : labelVal
+                          : Math.round(labelVal)}
+                      </text>
+                    </g>
                   </g>
                 );
               })}
@@ -651,7 +680,7 @@ export default function DashboardCharts({
                   <g key={idx} className="cursor-pointer">
                     {/* Hover column trigger */}
                     <rect
-                      x={pt.x - slotW / 2}
+                      x={Math.max(pt.x - slotW / 2, padLeft)}
                       y={padTop}
                       width={slotW}
                       height={innerH}
@@ -717,7 +746,7 @@ export default function DashboardCharts({
                 {points[hoveredTrendIdx].item.label}
               </div>
               {isAdmin && effectiveTrendMetric === "revenue" && (
-                <div className="text-brand-400 font-bold font-mono text-sm">
+                <div className={`text-brand-400 font-bold font-mono text-sm ${trendMask.label}`}>
                   ৳ {points[hoveredTrendIdx].item.revenue.toLocaleString("en-US")} BDT
                 </div>
               )}
@@ -731,9 +760,9 @@ export default function DashboardCharts({
       </div>
 
       {/* ── Chart Section 2: Bar Chart + Status Donut ──────────────────────── */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 gap-6 @5xl:grid-cols-12">
         {/* Left Column: Regional Territory Performance (Bar Chart) */}
-        <div className="xl:col-span-7 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+        <div className="@5xl:col-span-7 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
@@ -787,20 +816,22 @@ export default function DashboardCharts({
                           className="text-slate-200 dark:text-slate-800"
                           strokeWidth="1"
                         />
-                        <text
-                          x={barPadLeft - 8}
-                          y={y + 3.5}
-                          textAnchor="end"
-                          className="text-[10px] fill-slate-400 dark:fill-slate-500 font-mono"
-                        >
-                          {isAdmin
-                            ? val >= 1000000
-                              ? `${(val / 1000000).toFixed(1)}M`
-                              : val >= 1000
-                              ? `${Math.round(val / 1000)}k`
-                              : val
-                            : Math.round(val)}
-                        </text>
+                        <g {...districtMask.scale}>
+                          <text
+                            x={barPadLeft - 8}
+                            y={y + 3.5}
+                            textAnchor="end"
+                            className="text-[10px] fill-slate-400 dark:fill-slate-500 font-mono"
+                          >
+                            {isAdmin
+                              ? val >= 1000000
+                                ? `${(val / 1000000).toFixed(1)}M`
+                                : val >= 1000
+                                ? `${Math.round(val / 1000)}k`
+                                : val
+                              : Math.round(val)}
+                          </text>
+                        </g>
                       </g>
                     );
                   })}
@@ -887,7 +918,7 @@ export default function DashboardCharts({
                     {districtSales[hoveredDistrictIdx].district}
                   </div>
                   {isAdmin && (
-                    <div className="text-brand-400 font-bold font-mono text-sm">
+                    <div className={`text-brand-400 font-bold font-mono text-sm ${districtMask.label}`}>
                       ৳ {districtSales[hoveredDistrictIdx].revenue.toLocaleString("en-US")}
                     </div>
                   )}
@@ -921,7 +952,7 @@ export default function DashboardCharts({
         </div>
 
         {/* Right Column: Order Status Breakdown (Donut Chart) */}
-        <div className="xl:col-span-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
+        <div className="@5xl:col-span-5 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 sm:p-6 shadow-sm flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2.5">

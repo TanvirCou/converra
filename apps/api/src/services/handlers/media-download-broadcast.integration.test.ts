@@ -45,6 +45,7 @@ mock.module("../message-broadcast.service.js", () => ({
     contactBroadcasts.push({ contactId, event, payload });
     return Promise.resolve();
   },
+  broadcastToContactViewersByJid: () => Promise.resolve(),
 }));
 
 const { handleDownloadResponseEvent } = await import("./status-handlers.js");

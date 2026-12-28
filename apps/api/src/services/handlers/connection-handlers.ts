@@ -15,6 +15,7 @@ import type {
   WorkerConnectionStatusEvent,
 } from "../../lib/nats/index.js";
 import { broadcastToCompany } from "../../lib/realtime.js";
+import { broadcastToPermitted } from "../message-broadcast.service.js";
 import { enqueueSessionCommand } from "../command-outbox.service.js";
 import { admitConnectedPhone } from "../connection-admission.service.js";
 import { getTenantConnection, type TenantDatabase } from "../tenant.service.js";
@@ -172,7 +173,13 @@ export async function handleQREvent(event: QREvent): Promise<void> {
     .where("id", "=", connectionId)
     .execute();
 
-  await broadcastToCompany(companyId, "qr", event.payload, connectionId);
+  await broadcastToPermitted(
+    companyId,
+    "can_manage_connections",
+    "qr",
+    event.payload,
+    { connectionId },
+  );
 }
 
 /**

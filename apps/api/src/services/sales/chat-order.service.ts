@@ -12,6 +12,7 @@ import { resolveBusinessForm } from "./businesses.service.js";
 import { findContactBusiness, readContact } from "./chat-link.service.js";
 import {
   normalizePhone,
+  requireAlso,
   reserveQuota,
   type SalesContext,
   type SalesDb,
@@ -237,6 +238,9 @@ export async function createChatOrder(
   const fee = delivery ? (input.deliveryFeeBdt ?? 0) : 0;
   const total = lineTotal([...items, { quantity: 1, unitPriceBdt: fee }]);
   const paidBdt = input.payment?.amountBdt ?? 0;
+  if (paidBdt > 0) {
+    requireAlso(ctx, "can_take_payments", "You may not record payments.");
+  }
   if (paidBdt > total) {
     throw new SalesError("The payment is more than the order's total.");
   }
@@ -265,7 +269,7 @@ export async function createChatOrder(
         address &&
         address !== known.address &&
         (!known.address ||
-          (input.saveAddress && ctx.permissions?.can_manage_businesses));
+          (input.saveAddress && ctx.permissions?.can_edit_customers));
       // The same address, now with the pin it was missing.
       const addsPin =
         address && address === known.address && input.pin !== undefined;

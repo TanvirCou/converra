@@ -27,8 +27,8 @@ carries conversation content must therefore be addressed to individual users.
 
 | Channel | Contents |
 | --- | --- |
-| `company:{companyId}` | Workspace and connection control only: `qr`, `connected`, `disconnected`, `connection:status`, `sync:*`, `history:loaded`, `labels:updated`, `catalogs:updated`, `bulk_job:updated`, `command:failed`, `notification:toast`, `status`. |
-| `user:{companyId}:{userId}` | `notification:new`, plus every conversation-scoped event: `message:new`, `message:status`, `message:deleted`, `message:reaction`, `message:failed`, `scheduled_message:updated`, `media:downloaded`, `media:download_failed`, `conversation:updated`, `conversation:read`, `contact:updated`, `contact:profile_picture`, `group:updated`, `presence:*`, `typing:*`. |
+| `company:{companyId}` | Workspace and connection control only: `connected`, `disconnected`, `connection:status`, `sync:*`, `history:loaded`, `labels:updated`, `catalogs:updated`, `bulk_job:updated`, `command:failed`, workspace `notification:toast`. |
+| `user:{companyId}:{userId}` | `notification:new`, `qr` (with `can_manage_connections`), conversation `notification:toast`, plus every conversation-scoped event: `message:new`, `message:status`, `message:deleted`, `message:reaction`, `message:failed`, `scheduled_message:updated`, `media:downloaded`, `media:download_failed`, `conversation:updated`, `conversation:read`, `contact:updated`, `contact:profile_picture`, `group:updated`, `presence:*`, `typing:*`. |
 
 Conversation-scoped events are fanned out by
 `apps/api/src/services/message-broadcast.service.ts` to exactly the users
@@ -82,23 +82,18 @@ limiter. A second API replica keeps its own cached membership until its TTL
 lapses, so a revocation can lag there by up to the TTL. Set the TTL to `0` to
 read membership live on every event.
 
-### Policy: `status` stays workspace-wide
+### Policy: `qr`, `status` and conversation toasts are not workspace-wide
 
-`status` (WhatsApp Status/Stories) is deliberately **not** treated as a
-conversation-scoped event, even though its payload is derived from a contact.
-
-A Status post is broadcast by its author to their whole audience; it is not a
-message in a one-to-one or group conversation. The workspace's visibility model
-grants access per *contact assignment*, and a Status has no conversation and no
-assignee to key that decision on — `status_updates` rows carry `from_jid` and a
-connection, not a `contact_id`. Scoping it to "viewers of the contact with a
-matching JID" would be inventing a rule the product does not otherwise have,
-and would silently hide Statuses from operators who are expected to see them.
-
-The trade-off is explicit: every workspace member can see that a given number
-posted a Status, and its caption/media availability, regardless of whether they
-are assigned that contact's conversation. Revisit this if Status ever gains an
-assignment or ownership model of its own.
+- `qr` links a WhatsApp number, so it goes only to members with
+  `can_manage_connections`. `GET /whatsapp/connections` returns `qrCode` to the
+  same members and `null` to everybody else.
+- `status` (WhatsApp Status/Stories) names the contact who posted it. It goes to
+  the viewers of the contact with that JID on that connection, and the
+  `/status` endpoints filter the same way. A Status from a number that is not a
+  contact is readable only with `can_view_all_chats`.
+- A `notification:toast` about one conversation, such as an AI handoff, goes to
+  that conversation's viewers on their own channels. Toasts about the workspace
+  stay on the company channel.
 
 ## Event flow
 

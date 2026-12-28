@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { useDebounce } from "@/hooks/ui";
 import {
   useConversationTagMutations,
@@ -32,6 +33,7 @@ interface TagsSectionProps {
  */
 export function TagsSection({ contact, conversationId }: TagsSectionProps) {
   const { t } = useTranslation();
+  const canChange = useWorkspace().can("can_send_messages");
 
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showCreateTag, setShowCreateTag] = useState(false);
@@ -119,24 +121,28 @@ export function TagsSection({ contact, conversationId }: TagsSectionProps) {
                 }
               >
                 {tag.name}
-                <button
-                  onClick={() => handleRemoveTag(tag.id)}
-                  className="ml-1 rounded-full p-0.5 opacity-0 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 group-hover:opacity-100"
-                >
-                  <X className="h-3 w-3" />
-                </button>
+                {canChange && (
+                  <button
+                    onClick={() => handleRemoveTag(tag.id)}
+                    className="ml-1 rounded-full p-0.5 opacity-0 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 group-hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </Badge>
             ))}
-            <button
-              onClick={() => {
-                setShowTagPicker(!showTagPicker);
-                if (showTagPicker) setTagSearch("");
-              }}
-              className="flex h-6 items-center gap-1 rounded-full border border-dashed border-gray-300 dark:border-dark-border px-2 text-xs text-gray-500 dark:text-dark-text-secondary hover:border-gray-400 hover:text-gray-600 dark:hover:border-dark-text-tertiary dark:hover:text-dark-text-primary"
-            >
-              <Plus className="h-3 w-3" />
-              {t("tags.addTag", "Add Tag")}
-            </button>
+            {canChange && (
+              <button
+                onClick={() => {
+                  setShowTagPicker(!showTagPicker);
+                  if (showTagPicker) setTagSearch("");
+                }}
+                className="flex h-6 items-center gap-1 rounded-full border border-dashed border-gray-300 dark:border-dark-border px-2 text-xs text-gray-500 dark:text-dark-text-secondary hover:border-gray-400 hover:text-gray-600 dark:hover:border-dark-text-tertiary dark:hover:text-dark-text-primary"
+              >
+                <Plus className="h-3 w-3" />
+                {t("tags.addTag", "Add Tag")}
+              </button>
+            )}
           </div>
 
           {showTagPicker && (

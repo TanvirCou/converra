@@ -5,7 +5,7 @@ export type { CompanyMember, Invitation };
 export interface TeamManagementProps {
   companyId: string;
   currentUserId: string;
-  currentUserRole: "owner" | "admin" | "member";
+  currentUserRole: "owner" | "admin" | "moderator" | "member";
   canManageTeam: boolean;
   canInvite: boolean;
 }
@@ -13,11 +13,11 @@ export interface TeamManagementProps {
 export interface MembersListProps {
   companyId: string;
   currentUserId: string;
-  currentUserRole: "owner" | "admin" | "member";
+  currentUserRole: "owner" | "admin" | "moderator" | "member";
   search: string;
-  roleFilter: "all" | "owner" | "admin" | "member";
+  roleFilter: "all" | "owner" | "admin" | "moderator" | "member";
   onSearchChange: (search: string) => void;
-  onRoleFilterChange: (role: "all" | "owner" | "admin" | "member") => void;
+  onRoleFilterChange: (role: "all" | "owner" | "admin" | "moderator" | "member") => void;
 }
 
 export interface MemberCardProps {
@@ -28,7 +28,7 @@ export interface MemberCardProps {
   canRemove: boolean;
   isMenuOpen: boolean;
   onMenuToggle: () => void;
-  onRoleChange: (role: "admin" | "member") => void;
+  onRoleChange: (role: "admin" | "moderator" | "member") => void;
   onEditPermissions: () => void;
   onRemove: () => void;
 }
@@ -47,6 +47,6 @@ export interface InvitationCardProps {
 
 export interface InviteFormModalProps {
   companyId: string;
-  currentUserRole: "owner" | "admin" | "member";
+  currentUserRole: "owner" | "admin" | "moderator" | "member";
   onClose: () => void;
 }

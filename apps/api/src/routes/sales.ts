@@ -60,7 +60,7 @@ salesRoutes.post(
     }
     const { user, companyId, permissions, role } = getRouteContext(c);
     try {
-      if (!permissions[action.permission]) {
+      if (![action.permission].flat().some((key) => permissions[key])) {
         throw new ForbiddenError("You do not have permission to do this.");
       }
       const entitlements = await getEntitlements(companyId);

@@ -14,6 +14,7 @@ import {
 } from "../../lib/route-helpers.js";
 import { noteContentSchema } from "../../lib/schemas/index.js";
 import { getRouteContext } from "../../middleware/context.js";
+import { requirePermission } from "../../middleware/permission.js";
 import { requireContactVisibility } from "../../middleware/resource-visibility.js";
 import { createAuditLog, getClientIp } from "../../services/audit.service.js";
 import {
@@ -22,10 +23,15 @@ import {
   transformPrivateNoteResponse,
   transformSharedNoteResponse,
 } from "../../services/note.service.js";
+import { PERMISSIONS } from "../../services/permission.service.js";
 
 export const notesRoutes = new Hono();
 
 notesRoutes.use("/:id/*", requireContactVisibility());
+
+const canChange = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
+// Whoever may only look at chats changes nothing in them.
+notesRoutes.on(["POST", "PUT", "PATCH", "DELETE"], ["/:id/notes/*"], canChange);
 
 /**
  * GET /contacts/:id/notes/shared - Get shared notes for a contact (paginated)

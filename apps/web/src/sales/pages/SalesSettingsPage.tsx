@@ -208,7 +208,7 @@ function CourierAccount({ config }: { config: CourierConfigDTO }) {
       )}
       {config.hasCredentials && (
         <div className="flex flex-wrap gap-2">
-          {can("can_manage_orders") && (
+          {can("can_deliver_orders") && (
             <Button
               disabled={busy !== null}
               onClick={() =>

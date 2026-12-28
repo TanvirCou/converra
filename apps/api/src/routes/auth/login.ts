@@ -1,10 +1,11 @@
 import { Hono } from "hono";
-import { zValidator } from "../../lib/validator.js";
 import { AuthError } from "../../lib/errors.js";
 import { createLogger, formatError } from "../../lib/logger.js";
 import { successMessage, successWithMessage } from "../../lib/response.js";
 import { loginSchema } from "../../lib/schemas/index.js";
+import { zValidator } from "../../lib/validator.js";
 import { authMiddleware } from "../../middleware/auth.js";
+import { auditSession } from "../../services/access-audit.service.js";
 import {
   login,
   refreshSession,
@@ -54,6 +55,7 @@ loginRoutes.post(
       const publicUser = await toAuthUserResponse(user);
 
       setRefreshTokenCookie(c, tokens.refreshToken);
+      await auditSession(c, user.id, "user.login");
 
       return successWithMessage(c, "Login successful", {
         user: {
@@ -90,6 +92,7 @@ loginRoutes.post("/logout", authMiddleware, async (c) => {
 
     await revokeSession(session.id, user.id);
     clearRefreshTokenCookie(c);
+    await auditSession(c, user.id, "user.logout");
 
     return successMessage(c, "Logged out successfully");
   } catch (error) {

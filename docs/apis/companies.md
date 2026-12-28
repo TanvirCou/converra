@@ -25,7 +25,7 @@ Workspace management: company CRUD, members, invitations, member permissions, SL
 | DELETE | `/companies/:id/members/:userId` | Authenticated · Tenant context · `can_manage_team` · Actor must outrank target | Remove member from company |
 | PATCH | `/companies/:id/members/:userId` | Authenticated · Tenant context · `can_manage_team` · Actor must outrank target | Update member role |
 | GET | `/companies/:id/members/:userId/permissions` | Authenticated · Tenant context · `can_manage_team` | Get member's effective permissions |
-| PATCH | `/companies/:id/members/:userId/permissions` | Authenticated · Tenant context · Owner role | Update member's custom permissions |
+| PATCH | `/companies/:id/members/:userId/permissions` | Authenticated · Tenant context · Owner role | Update member's custom permissions. Sales has its own view, add, edit and delete permissions for customers, orders, products and payments; unknown names are refused. |
 | POST | `/companies/:id/members/:userId/permissions/reset` | Authenticated · Tenant context · Owner role | Reset member's permissions to role defaults |
 | GET | `/companies/:id/permissions` | Authenticated · Tenant context | List all available permissions |
 | GET | `/companies/:id/sla-policy` | Authenticated · Tenant context | Get the SLA policy currently in effect. Any member can view it (read-only summary is fine for non-admins). |

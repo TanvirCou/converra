@@ -51,6 +51,7 @@ connectionRoutes.get(
   async (c) => {
     const companyId = c.get("companyId");
     const tenantDb = c.get("tenantDb");
+    const mayLink = c.get("companyPermissions").can_manage_connections;
 
     try {
       const connections = await whatsappService.listConnections(tenantDb);
@@ -72,8 +73,8 @@ connectionRoutes.get(
           lastSync: conn.lastSyncAt,
           createdAt: conn.createdAt,
           updatedAt: conn.updatedAt,
-          qrCode: conn.qrCode,
-          qrExpiresAt: conn.qrExpiresAt,
+          qrCode: mayLink ? conn.qrCode : null,
+          qrExpiresAt: mayLink ? conn.qrExpiresAt : null,
         })),
         meta: {
           total: connections.length,

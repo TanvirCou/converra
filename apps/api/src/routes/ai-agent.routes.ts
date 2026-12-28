@@ -45,6 +45,8 @@ import { PERMISSIONS } from "../services/permission.service.js";
 
 export const aiAgentRoutes = new Hono();
 
+const canChangeChat = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
+
 // All AI agent routes require authentication and tenant context
 aiAgentRoutes.use("/*", authMiddleware);
 aiAgentRoutes.use("/*", tenantMiddleware());
@@ -634,9 +636,9 @@ aiAgentRoutes.post(
  * POST /contacts/:id/pause
  * Pause AI autonomous replies for a contact
  */
-aiAgentRoutes.post("/contacts/:id/pause", async (c) => {
+aiAgentRoutes.post("/contacts/:id/pause", canChangeChat, async (c) => {
   const { tenantDb, companyId, user } = getRouteContext(c);
-  const contactId = c.req.param("id");
+  const contactId = c.req.param("id")!;
 
   // Verify contact exists
   const contact = await tenantDb
@@ -679,9 +681,9 @@ aiAgentRoutes.post("/contacts/:id/pause", async (c) => {
  * POST /contacts/:id/resume
  * Resume AI autonomous replies for a contact
  */
-aiAgentRoutes.post("/contacts/:id/resume", async (c) => {
+aiAgentRoutes.post("/contacts/:id/resume", canChangeChat, async (c) => {
   const { tenantDb, companyId, user } = getRouteContext(c);
-  const contactId = c.req.param("id");
+  const contactId = c.req.param("id")!;
 
   // Verify contact exists
   const contact = await tenantDb

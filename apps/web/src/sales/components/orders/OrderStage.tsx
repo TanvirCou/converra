@@ -79,9 +79,11 @@ export function OrderStageBadge({ order }: { order: Omit<StagedOrder, "id"> }) {
 export function OrderStageSelect({
   order,
   canUpdate,
+  canCancel,
 }: {
   order: StagedOrder;
   canUpdate: boolean;
+  canCancel: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -114,7 +116,11 @@ export function OrderStageSelect({
       </SelectTrigger>
       <SelectContent>
         {stages.map((stage) => (
-          <SelectItem key={stage.id} value={stage.id}>
+          <SelectItem
+            key={stage.id}
+            value={stage.id}
+            disabled={stage.status === "CANCELLED" && !canCancel}
+          >
             <span className="flex items-center gap-2">
               <Dot status={stage.status} />
               {stage.name}

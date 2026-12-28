@@ -5,7 +5,7 @@
  */
 
 import { db } from "@converra/database";
-import { toDbDate } from "@converra/shared";
+import { ROLE_RANK, toDbDate } from "@converra/shared";
 import { sql } from "kysely";
 import {
   CompanyNotFoundError,
@@ -46,7 +46,7 @@ export async function getMembers(companyId: string): Promise<CompanyMember[]> {
 
 export interface ListMembersOptions {
   search?: string;
-  role?: "all" | "owner" | "admin" | "member";
+  role?: "all" | "owner" | "admin" | "moderator" | "member";
   limit: number;
   offset: number;
 }
@@ -112,7 +112,7 @@ export async function listMembers(
   const [members, countResult] = await Promise.all([
     membersQuery
       .orderBy(
-        sql<number>`CASE cm.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 ELSE 3 END`,
+        sql<number>`CASE cm.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'moderator' THEN 3 ELSE 4 END`,
         "asc",
       )
       .orderBy(sql<string>`COALESCE(u.name, u.email)`, "asc")
@@ -134,7 +134,7 @@ export async function listMembers(
 export async function getMemberRole(
   companyId: string,
   userId: string,
-): Promise<"owner" | "admin" | "member" | null> {
+): Promise<"owner" | "admin" | "moderator" | "member" | null> {
   const member = await db
     .selectFrom("company_members")
     .select(["role"])
@@ -142,7 +142,7 @@ export async function getMemberRole(
     .where("user_id", "=", userId)
     .executeTakeFirst();
 
-  return (member?.role as "owner" | "admin" | "member") || null;
+  return (member?.role as "owner" | "admin" | "moderator" | "member") || null;
 }
 
 /**
@@ -151,22 +151,20 @@ export async function getMemberRole(
 export async function hasPermission(
   companyId: string,
   userId: string,
-  requiredRole: "owner" | "admin" | "member",
+  requiredRole: "owner" | "admin" | "moderator" | "member",
 ): Promise<boolean> {
   const role = await getMemberRole(companyId, userId);
   if (!role) return false;
 
-  const roleHierarchy = { owner: 3, admin: 2, member: 1 };
-  return roleHierarchy[role] >= roleHierarchy[requiredRole];
+  return ROLE_RANK[role] >= ROLE_RANK[requiredRole];
 }
 
 /** Hierarchy policy shared by role changes and member removal. */
 export function canManageMember(
-  actorRole: "owner" | "admin" | "member",
-  targetRole: "owner" | "admin" | "member",
+  actorRole: "owner" | "admin" | "moderator" | "member",
+  targetRole: "owner" | "admin" | "moderator" | "member",
 ): boolean {
-  const roleRank = { owner: 3, admin: 2, member: 1 } as const;
-  return roleRank[actorRole] > roleRank[targetRole];
+  return ROLE_RANK[actorRole] > ROLE_RANK[targetRole];
 }
 
 /**
@@ -254,12 +252,13 @@ export async function removeMember(
 }
 
 /**
- * Updates a member's role
+ * Updates a member's role. Their own access belonged to the former role, so
+ * they start with the defaults of the new one.
  */
 export async function updateMemberRole(
   companyId: string,
   userId: string,
-  newRole: "admin" | "member",
+  newRole: "admin" | "moderator" | "member",
 ): Promise<CompanyMember> {
   const member = await db.transaction().execute(async (transaction) => {
     const membership = await transaction
@@ -278,7 +277,10 @@ export async function updateMemberRole(
 
     return transaction
       .updateTable("company_members")
-      .set({ role: newRole })
+      .set({
+        role: newRole,
+        ...(membership.role !== newRole && { permissions: {} }),
+      })
       .where("id", "=", membership.id)
       .returning([
         "id",
@@ -327,7 +329,7 @@ export async function transferOwnership(
 
     await transaction
       .updateTable("company_members")
-      .set({ role: "admin" })
+      .set({ role: "admin", permissions: {} })
       .where("company_id", "=", companyId)
       .where("user_id", "=", currentOwnerId)
       .executeTakeFirstOrThrow();

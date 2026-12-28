@@ -48,13 +48,19 @@ export function useWhatsAppConnectionRealtime({
   clearQrTimeout,
 }: UseRealtimeOptions) {
   const queryClient = useQueryClient();
-  const { subscribe, isConnected: realtimeConnected } = useRealtimeContext();
+  const {
+    subscribe,
+    subscribeUser,
+    isConnected: realtimeConnected,
+  } = useRealtimeContext();
 
   /**
    * Use refs to stabilize callback references for realtime subscriptions
    */
   const subscribeRef = useRef(subscribe);
   subscribeRef.current = subscribe;
+  const subscribeUserRef = useRef(subscribeUser);
+  subscribeUserRef.current = subscribeUser;
 
   const updateConnectionStateRef = useRef(updateConnectionState);
   updateConnectionStateRef.current = updateConnectionState;
@@ -73,7 +79,7 @@ export function useWhatsAppConnectionRealtime({
     if (!realtimeConnected) return;
 
     // Handle QR code events
-    const unsubQr = subscribeRef.current<QRCodePayload>("qr", (payload) => {
+    const unsubQr = subscribeUserRef.current<QRCodePayload>("qr", (payload) => {
       const connectionId = payload.connectionId;
 
       if (connectionId) {

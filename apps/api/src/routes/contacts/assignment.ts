@@ -33,7 +33,7 @@ export const assignmentRoutes = new Hono();
  * - Logs to audit trail
  *
  * Permission: can_assign_contacts is required to assign to another user
- * Self-assignment (claiming unassigned contacts) is allowed for all members
+ * Self-assignment (claiming unassigned contacts) needs can_send_messages
  */
 assignmentRoutes.post(
   "/:id/assign",
@@ -59,6 +59,7 @@ assignmentRoutes.post(
         targetUserId,
         targetIsCompanyMember: true,
         canAssignContacts: permissions.can_assign_contacts,
+        canSendMessages: permissions.can_send_messages,
       }) === "permission_denied"
     ) {
       return forbidden(
@@ -92,6 +93,7 @@ assignmentRoutes.post(
           currentAssigneeId: previousAssigneeId,
           targetIsCompanyMember: true,
           canAssignContacts: permissions.can_assign_contacts,
+          canSendMessages: permissions.can_send_messages,
         }) === "permission_denied"
       ) {
         return { forbiddenTakeover: true as const };

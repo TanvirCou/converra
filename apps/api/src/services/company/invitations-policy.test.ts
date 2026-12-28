@@ -11,6 +11,9 @@ describe("invitation access policy", () => {
     expect(canInviteRole("admin", "member")).toBe(true);
     expect(canInviteRole("member", "member")).toBe(true);
     expect(canInviteRole("member", "admin")).toBe(false);
+    expect(canInviteRole("member", "moderator")).toBe(false);
+    expect(canInviteRole("moderator", "moderator")).toBe(true);
+    expect(canInviteRole("moderator", "admin")).toBe(false);
   });
 
   test("stores only values that differ from role defaults", () => {

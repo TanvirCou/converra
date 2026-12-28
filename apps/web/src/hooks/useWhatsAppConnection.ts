@@ -45,7 +45,11 @@ export interface WhatsAppConnection {
 
 export function useWhatsAppConnection(): WhatsAppConnection {
   const queryClient = useQueryClient();
-  const { subscribe, isConnected: realtimeConnected } = useRealtimeContext();
+  const {
+    subscribe,
+    subscribeUser,
+    isConnected: realtimeConnected,
+  } = useRealtimeContext();
 
   // Local state for QR code and connection events
   const [qrCode, setQrCode] = useState<string | null>(null);
@@ -117,7 +121,7 @@ export function useWhatsAppConnection(): WhatsAppConnection {
   useEffect(() => {
     if (!realtimeConnected) return;
 
-    const unsubQr = subscribe<QRCodePayload>("qr", (payload) => {
+    const unsubQr = subscribeUser<QRCodePayload>("qr", (payload) => {
       setQrCode(payload.qrCode);
       setQrExpiresAt(new Date(payload.expiresAt));
       setConnectionState("scanning");
@@ -166,7 +170,7 @@ export function useWhatsAppConnection(): WhatsAppConnection {
       unsubConnected();
       unsubDisconnected();
     };
-  }, [realtimeConnected, subscribe, queryClient]);
+  }, [realtimeConnected, subscribe, subscribeUser, queryClient]);
 
   // Sync state from initial status query
   useEffect(() => {

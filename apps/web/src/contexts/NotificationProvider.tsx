@@ -145,7 +145,7 @@ export function NotificationProvider({
   const queryClient = useQueryClient();
   const { isAuthenticated, user } = useAuth();
   const { activeWorkspaceId: currentCompanyId, can } = useWorkspace();
-  const mayApproveOrders = can("can_manage_orders");
+  const mayApproveOrders = can("can_add_orders");
   const { subscribeUser, isConnected } = useRealtimeContext();
   setNotificationSettingsScope(currentCompanyId, user?.id ?? null);
   const [settings, setSettings] = useState(getNotificationSettings);

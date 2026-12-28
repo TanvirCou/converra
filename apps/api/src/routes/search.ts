@@ -1,3 +1,4 @@
+import { isAdminRole } from "@converra/shared";
 import { getContactDisplayName, toDbDate } from "@converra/shared";
 import { Hono } from "hono";
 import { badRequest, forbidden, serviceUnavailable } from "../lib/errors.js";
@@ -182,7 +183,7 @@ searchRoutes.post("/reindex", async (c) => {
   const { companyId, role, tenantDb } = getRouteContext(c);
 
   // Only admins and owners can reindex
-  if (role === "member") {
+  if (!isAdminRole(role)) {
     return forbidden(c, "Insufficient permissions");
   }
 

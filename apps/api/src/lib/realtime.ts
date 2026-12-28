@@ -14,13 +14,6 @@ const logger = createLogger("Realtime");
  */
 export const COMPANY_REALTIME_EVENT_TYPES = [
   "bulk_job:updated",
-  // `status` (WhatsApp Status/Stories) is a deliberate policy decision, not an
-  // oversight: a Status is broadcast by its author to their whole audience
-  // rather than sent into a conversation, and `status_updates` rows carry a
-  // JID and connection but no contact/assignee to scope visibility on. See
-  // "Policy: status stays workspace-wide" in docs/realtime-flow.md.
-  "status",
-  "qr",
   "connected",
   "disconnected",
   "connection:status",
@@ -70,6 +63,8 @@ export const CONVERSATION_REALTIME_EVENT_TYPES = [
   "presence:offline",
   "conversation:read",
   "conversation:updated",
+  // A WhatsApp Status names the contact who posted it.
+  "status",
   // Names a customer who is ordering in a chat.
   "order_draft:updated",
 ] as const;
@@ -80,6 +75,10 @@ export type ConversationRealtimeEventType =
 /** Events addressed to one authenticated user's own channel. */
 export type UserRealtimeEventType =
   | "notification:new"
+  // Links a WhatsApp number, so only for those who may manage connections.
+  | "qr"
+  // A toast about one conversation; workspace-wide ones use the company channel.
+  | "notification:toast"
   | ConversationRealtimeEventType;
 
 export type RealtimeEventType =
@@ -244,10 +243,6 @@ export async function broadcastToCompany(
       connectionId,
       timestamp: new Date().toISOString(),
     });
-
-    if (eventType === "qr") {
-      logger.debug({ companyId, eventType, connectionId }, "Published event");
-    }
   } catch (error) {
     logger.error(
       { error: formatError(error), companyId, eventType },

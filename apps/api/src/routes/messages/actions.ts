@@ -10,16 +10,20 @@ import { successData } from "../../lib/response.js";
 import { getRouteContext } from "../../middleware/context.js";
 import { requireMessageVisibility } from "../../middleware/resource-visibility.js";
 import { requirePermission } from "../../middleware/tenant.js";
+import { auditDeletedMessages } from "../../services/access-audit.service.js";
 import { PERMISSIONS } from "../../services/permission.service.js";
 
 export const actionRoutes = new Hono();
 
 actionRoutes.use("/:id/*", requireMessageVisibility());
 
+// A star shows for the whole workspace.
+const canStar = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
+
 /**
  * POST /:id/star - Star a message
  */
-actionRoutes.post("/:id/star", async (c) => {
+actionRoutes.post("/:id/star", canStar, async (c) => {
   const { tenantDb } = getRouteContext(c);
   const messageId = c.req.param("id")!;
 
@@ -40,7 +44,7 @@ actionRoutes.post("/:id/star", async (c) => {
 /**
  * DELETE /:id/star - Unstar a message
  */
-actionRoutes.delete("/:id/star", async (c) => {
+actionRoutes.delete("/:id/star", canStar, async (c) => {
   const { tenantDb } = getRouteContext(c);
   const messageId = c.req.param("id")!;
 
@@ -80,6 +84,7 @@ actionRoutes.delete(
       return notFound(c, "Message");
     }
 
+    await auditDeletedMessages(c, [updated.id]);
     return successData(c, { id: updated.id, deletedAt: updated.deleted_at });
   },
 );

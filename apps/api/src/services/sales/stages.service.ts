@@ -1,6 +1,7 @@
 import type { OrderStage, OrderStageInput } from "@converra/shared";
 import type { Transaction } from "kysely";
 import {
+  requireAlso,
   type SalesContext,
   type SalesDb,
   SalesError,
@@ -36,6 +37,28 @@ export function stageOf(
   );
 }
 
+/** A new order starts open; any other status is a change to it. */
+export function refuseHiddenEdit(ctx: SalesContext, status = "PENDING") {
+  if (status === "PENDING") return;
+  refuseHiddenCancel(ctx, status);
+  requireAlso(
+    ctx,
+    "can_edit_orders",
+    "You may only add new orders as pending.",
+  );
+}
+
+/** A new status can cancel an order too, so it needs the same permission. */
+export function refuseHiddenCancel(ctx: SalesContext, status: string) {
+  if (status === "CANCELLED" || status === "RETURNED") {
+    requireAlso(
+      ctx,
+      "can_cancel_orders",
+      "You may not cancel orders or mark them returned.",
+    );
+  }
+}
+
 export async function setOrderStage(
   ctx: SalesContext,
   orderId: string,
@@ -49,6 +72,7 @@ export async function setOrderStage(
   if (!stage) {
     throw new SalesError("That step no longer exists. Reload the page.", 404);
   }
+  refuseHiddenCancel(ctx, stage.status);
   await ctx.db.transaction().execute(async (trx) => {
     const result = await trx
       .updateTable("salesOrders")

@@ -87,6 +87,8 @@ export default function OrderDetailClient({
 }) {
   const router = useRouter();
   const canUpdateOrder = hasPermission(userPermissions, "canUpdateOrder");
+  const canCancelOrder = hasPermission(userPermissions, "canCancelOrder");
+  const canDeliverOrder = hasPermission(userPermissions, "canDeliverOrder");
   const canDeleteOrder = hasPermission(userPermissions, "canDeleteOrder");
   const [isPending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{ text: string; type: "success" | "error" } | null>(null);
@@ -200,7 +202,7 @@ export default function OrderDetailClient({
               </h1>
 
               {/* Status Badge */}
-              <OrderStageSelect order={order} canUpdate={canUpdateOrder} />
+              <OrderStageSelect order={order} canUpdate={canUpdateOrder} canCancel={canCancelOrder} />
             </div>
 
             {/* Clean Subtitle with Category and District */}
@@ -239,7 +241,7 @@ export default function OrderDetailClient({
 
             <div className="flex flex-wrap items-center gap-2">
               {(order.invoiceNumber !== null ||
-                (canUpdateOrder && !!order.totalBdt && !isCancelled && order.status !== "RETURNED")) && (
+                (hasPermission(userPermissions, "canInvoice") && !!order.totalBdt && !isCancelled && order.status !== "RETURNED")) && (
                 <Link
                   href={`/dashboard/orders/${order.id}/invoice`}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-brand-50 dark:bg-brand-500/10 hover:bg-brand-100 dark:hover:bg-brand-500/20 text-brand-700 dark:text-brand-400 border border-brand-200 dark:border-brand-500/30 rounded-xl text-xs font-semibold shadow-sm transition-all"
@@ -261,8 +263,8 @@ export default function OrderDetailClient({
                 </button>
               )}
 
-              {/* Cancel Button: ONLY shown when order is PENDING and user has canUpdateOrder */}
-              {canUpdateOrder && isPendingOrder && (
+              {/* Cancel Button: ONLY shown when order is PENDING and user has canCancelOrder */}
+              {canCancelOrder && isPendingOrder && (
                 <button
                   type="button"
                   onClick={() => setIsCancelModalOpen(true)}
@@ -376,11 +378,15 @@ export default function OrderDetailClient({
         </div>
       )}
 
-      <OrderCourierPanel order={order} canSend={canUpdateOrder} />
+      <OrderCourierPanel order={order} canSend={canDeliverOrder} />
 
-      <OrderRiderPanel order={order} canAssign={canUpdateOrder} />
+      <OrderRiderPanel order={order} canAssign={canDeliverOrder} />
 
-      <OrderPayments order={order} canRecord={canUpdateOrder} canUndo={canDeleteOrder} />
+      <OrderPayments
+        order={order}
+        canRecord={hasPermission(userPermissions, "canTakePayment")}
+        canUndo={hasPermission(userPermissions, "canVoidPayment")}
+      />
 
       {/* Line Items & Invoice Breakdown */}
       <div className="space-y-4">
@@ -622,6 +628,7 @@ export default function OrderDetailClient({
 
       {/* ── Edit Order Modal ────────────────────────────────────── */}
       <EditOrderModal
+        canCancel={canCancelOrder}
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
         order={{

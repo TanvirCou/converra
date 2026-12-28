@@ -1,5 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  type AssignableRole,
+  GRANTABLE_PERMISSIONS,
   type MemberPermissions,
   ROLE_PERMISSION_PRESETS,
 } from "@converra/shared";
@@ -10,7 +12,6 @@ import {
   ChevronRight,
   Mail,
   Shield,
-  ShieldCheck,
   SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
@@ -31,7 +32,9 @@ import {
   inviteTeamMemberSchema,
 } from "@/lib/schemas/team";
 import { cn } from "@/lib/utils";
-import { permissionGroups, permissionOptions } from "./permission-options";
+import { PermissionEditor } from "./PermissionEditor";
+import { permissionOptions } from "./permission-options";
+import { assignableRoles, ROLE_ICONS } from "./roles";
 import type { InviteFormModalProps } from "./types";
 import { useTranslation } from "react-i18next";
 
@@ -39,12 +42,12 @@ type AccessMode = "defaults" | "custom";
 type InviteStep = "details" | "review";
 
 function permissionOverrides(
-  role: "admin" | "member",
+  role: AssignableRole,
   permissions: MemberPermissions,
 ): Partial<MemberPermissions> {
   const defaults = ROLE_PERMISSION_PRESETS[role];
   const overrides: Partial<MemberPermissions> = {};
-  for (const key of Object.keys(defaults) as Array<keyof MemberPermissions>) {
+  for (const key of GRANTABLE_PERMISSIONS) {
     if (permissions[key] !== defaults[key]) {
       overrides[key] = permissions[key];
     }
@@ -88,7 +91,6 @@ export function InviteFormModal({
   const role = watch("role");
   const password = watch("password");
   const canCustomizeAccess = currentUserRole === "owner";
-  const canInviteAdmin = currentUserRole !== "member";
   const effectivePermissions =
     accessMode === "custom" ? permissions : ROLE_PERMISSION_PRESETS[role];
   const enabledPermissions = permissionOptions.filter(
@@ -100,7 +102,7 @@ export function InviteFormModal({
       : 0;
   const hasCustomOverrides = accessMode === "custom" && overrideCount > 0;
 
-  const selectRole = (nextRole: "admin" | "member") => {
+  const selectRole = (nextRole: AssignableRole) => {
     setValue("role", nextRole, { shouldValidate: true });
     setAccessMode("defaults");
     setPermissions({ ...ROLE_PERMISSION_PRESETS[nextRole] });
@@ -237,35 +239,20 @@ export function InviteFormModal({
                   </div>
                 </div>
                 <div
-                  className={cn(
-                    "grid gap-2",
-                    canInviteAdmin ? "grid-cols-2" : "grid-cols-1",
-                  )}
+                  className="grid gap-2 sm:auto-cols-fr sm:grid-flow-col"
                   role="radiogroup"
                   aria-labelledby="role-label"
                 >
-                  <RoleButton
-                    selected={role === "member"}
-                    onClick={() => selectRole("member")}
-                    icon={Shield}
-                    title={t("team.roleMember", "Member")}
-                    description={t(
-                      "team.roleMemberDescription",
-                      "Handles assigned conversations",
-                    )}
-                  />
-                  {canInviteAdmin && (
+                  {assignableRoles(currentUserRole).map((option) => (
                     <RoleButton
-                      selected={role === "admin"}
-                      onClick={() => selectRole("admin")}
-                      icon={ShieldCheck}
-                      title={t("team.roleAdmin", "Admin")}
-                      description={t(
-                        "team.roleAdminDescription",
-                        "Broad workspace access",
-                      )}
+                      key={option}
+                      selected={role === option}
+                      onClick={() => selectRole(option)}
+                      icon={ROLE_ICONS[option]}
+                      title={t(`team.roles.${option}`)}
+                      description={t(`team.roleDescriptions.${option}`)}
                     />
-                  )}
+                  ))}
                 </div>
                 {errors.role && (
                   <p
@@ -332,47 +319,11 @@ export function InviteFormModal({
                     </div>
 
                     {accessMode === "custom" && (
-                      <div className="space-y-4 p-4">
-                        {permissionGroups.map((group) => (
-                          <fieldset key={group.label}>
-                            <legend className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#637571] dark:text-dark-text-secondary">
-                              {group.label}
-                            </legend>
-                            <div className="grid gap-1 sm:grid-cols-2">
-                              {group.options.map((option) => (
-                                <label
-                                  key={option.key}
-                                  className={cn(
-                                    "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors",
-                                    permissions[option.key]
-                                      ? "border-[#a9d4ca] bg-[#f0f8f6] dark:border-brand-800 dark:bg-brand-950/20"
-                                      : "border-[#e1f0ed] hover:bg-[#f8faf8] dark:border-dark-border dark:hover:bg-dark-tertiary/50",
-                                  )}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={permissions[option.key]}
-                                    onChange={(event) =>
-                                      setPermissions((current) => ({
-                                        ...current,
-                                        [option.key]: event.target.checked,
-                                      }))
-                                    }
-                                    className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-brand-600"
-                                  />
-                                  <span className="min-w-0">
-                                    <span className="block text-xs font-semibold">
-                                      {option.label}
-                                    </span>
-                                    <span className="block text-[11px] leading-4 text-[#637571] dark:text-dark-text-secondary">
-                                      {option.description}
-                                    </span>
-                                  </span>
-                                </label>
-                              ))}
-                            </div>
-                          </fieldset>
-                        ))}
+                      <div className="p-4">
+                        <PermissionEditor
+                          permissions={permissions}
+                          onChange={setPermissions}
+                        />
                       </div>
                     )}
                   </>

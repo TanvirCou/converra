@@ -5,11 +5,21 @@ import { successData, successMessage } from "../../lib/response.js";
 import { requireEntity } from "../../lib/route-helpers.js";
 import { addContactTagSchema } from "../../lib/schemas/index.js";
 import { getRouteContext } from "../../middleware/context.js";
+import { requirePermission } from "../../middleware/permission.js";
 import { requireContactVisibility } from "../../middleware/resource-visibility.js";
+import { PERMISSIONS } from "../../services/permission.service.js";
 
 export const tagsRoutes = new Hono();
 
 tagsRoutes.use("/:id/*", requireContactVisibility());
+
+const canChange = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
+// Whoever may only look at chats changes nothing in them.
+tagsRoutes.on(
+  ["POST", "PUT", "PATCH", "DELETE"],
+  ["/:id/tags", "/:id/tags/*"],
+  canChange,
+);
 
 /**
  * POST /contacts/:id/tags - Add a tag to a contact

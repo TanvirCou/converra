@@ -13,7 +13,10 @@ import type {
 import { broadcastToCompany } from "../../lib/realtime.js";
 import { deleteMedia, resolveMediaKeyForCompany } from "../../lib/storage.js";
 import { enqueueMediaCleanup } from "../connection-purge-cleanup.service.js";
-import { broadcastToContactViewers } from "../message-broadcast.service.js";
+import {
+  broadcastToContactViewers,
+  broadcastToContactViewersByJid,
+} from "../message-broadcast.service.js";
 import { getTenantConnection } from "../tenant.service.js";
 import { lockActiveConnectionForEvent } from "./connection-event-guard.js";
 import { handlerLogger as logger } from "./types.js";
@@ -78,8 +81,9 @@ export async function handleStatusEvent(event: StatusEvent): Promise<void> {
     logger.debug({ statusId, companyId }, "Stored status update");
 
     // Broadcast to clients with connectionId
-    await broadcastToCompany(
+    await broadcastToContactViewersByJid(
       companyId,
+      payload.fromJid,
       "status",
       {
         id: statusId,
@@ -87,7 +91,7 @@ export async function handleStatusEvent(event: StatusEvent): Promise<void> {
         mediaUrl: undefined,
         mediaAvailable: Boolean(payload.mediaUrl),
       },
-      connectionId,
+      { connectionId },
     );
   } catch (error) {
     logger.error(formatError(error), "Failed to store status");

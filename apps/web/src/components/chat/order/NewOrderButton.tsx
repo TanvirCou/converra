@@ -22,7 +22,7 @@ export function NewOrderButton({ contactId, chatId, iconClassName }: Props) {
   const { activeWorkspace, can } = useWorkspace();
   const { data: subscription } = useSubscription(activeWorkspace?.id);
   const [open, setOpen] = useState(false);
-  if (!can("can_manage_orders") || !subscription?.features.includes("sales")) {
+  if (!can("can_add_orders") || !subscription?.features.includes("sales")) {
     return null;
   }
 

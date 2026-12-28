@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { RightPanelSection } from "@/components/layout/right-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { useUpdateContact } from "@/hooks/useContact";
 import type { ContactData } from "./types";
 import { useTranslation } from "react-i18next";
@@ -16,6 +17,7 @@ interface EditableNameSectionProps {
  */
 export function EditableNameSection({ contact }: EditableNameSectionProps) {
   const { t } = useTranslation();
+  const canChange = useWorkspace().can("can_send_messages");
 
   const [isEditing, setIsEditing] = useState(false);
   const [customName, setCustomName] = useState(contact.customName || "");
@@ -87,18 +89,20 @@ export function EditableNameSection({ contact }: EditableNameSectionProps) {
               </span>
             )}
           </p>
-          <Button
-            size="icon"
-            variant="ghost"
-            onClick={() => setIsEditing(true)}
-            className="h-8 w-8 dark:hover:bg-dark-tertiary"
-            aria-label={t("contacts.editCustomName", "Edit custom name")}
-          >
-            <Edit2
-              className="h-4 w-4 text-gray-500 dark:text-dark-text-secondary"
-              aria-hidden="true"
-            />
-          </Button>
+          {canChange && (
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={() => setIsEditing(true)}
+              className="h-8 w-8 dark:hover:bg-dark-tertiary"
+              aria-label={t("contacts.editCustomName", "Edit custom name")}
+            >
+              <Edit2
+                className="h-4 w-4 text-gray-500 dark:text-dark-text-secondary"
+                aria-hidden="true"
+              />
+            </Button>
+          )}
         </div>
       )}
       <p className="mt-1 text-xs text-gray-500 dark:text-dark-text-tertiary">

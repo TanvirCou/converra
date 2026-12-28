@@ -36,7 +36,8 @@ export function SalesSection({
   useEffect(() => setPicking(false), [contactId]);
 
   const available =
-    can("can_view_sales") && Boolean(subscription?.features.includes("sales"));
+    (can("can_view_customers") || can("can_view_orders")) &&
+    Boolean(subscription?.features.includes("sales"));
   const { data, error } = useQuery({
     queryKey: ["sales", activeWorkspace?.id, "getContactSales", contactId],
     queryFn: () =>
@@ -46,7 +47,8 @@ export function SalesSection({
   });
   if (!available) return null;
 
-  const canEdit = can("can_manage_businesses");
+  const canAdd = can("can_add_customers");
+  const canEdit = can("can_edit_customers");
   const run = async (task: () => Promise<{ error?: string }>, done: string) => {
     setBusy(true);
     const { error: refused } = await task();
@@ -85,16 +87,18 @@ export function SalesSection({
               {!business.isActive && " (archived)"}
             </p>
           </div>
-          <p>
-            {data.orderCount} {data.orderCount === 1 ? "order" : "orders"}
-            {data.completedRevenueBdt !== null &&
-              `, ${formatBdt(data.completedRevenueBdt)} completed`}
-            {data.dueBdt > 0 && (
-              <span className="block font-medium text-amber-700 dark:text-amber-400">
-                {formatBdt(data.dueBdt)} due
-              </span>
-            )}
-          </p>
+          {data.orderCount !== null && (
+            <p>
+              {data.orderCount} {data.orderCount === 1 ? "order" : "orders"}
+              {data.completedRevenueBdt !== null &&
+                `, ${formatBdt(data.completedRevenueBdt)} completed`}
+              {data.dueBdt > 0 && (
+                <span className="block font-medium text-amber-700 dark:text-amber-400">
+                  {formatBdt(data.dueBdt)} due
+                </span>
+              )}
+            </p>
+          )}
           {data.recentOrders.length > 0 && (
             <ul className="space-y-1.5">
               {data.recentOrders.map((order) => (
@@ -159,29 +163,33 @@ export function SalesSection({
       {data && !business && (
         <div className="space-y-3">
           <p className={muted}>No business is linked to this contact.</p>
-          {canEdit && (
+          {(canAdd || canEdit) && (
             <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  run(
-                    () => createBusinessFromContact(contactId),
-                    "Business created.",
-                  )
-                }
-              >
-                Create business
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-expanded={picking}
-                onClick={() => setPicking(!picking)}
-              >
-                Link existing
-              </Button>
+              {canAdd && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    run(
+                      () => createBusinessFromContact(contactId),
+                      "Business created.",
+                    )
+                  }
+                >
+                  Create business
+                </Button>
+              )}
+              {canEdit && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={picking}
+                  onClick={() => setPicking(!picking)}
+                >
+                  Link existing
+                </Button>
+              )}
             </div>
           )}
           {picking && (

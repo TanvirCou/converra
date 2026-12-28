@@ -1,3 +1,5 @@
+import { type MemberPermissions, resolvePermissions } from "@converra/shared";
+import type { InAppNotification } from "@/lib/api/types";
 import { contact } from "./sales-reads";
 import {
   type ChatMessage,
@@ -432,6 +434,97 @@ const resolutionStats = (rows: Resolved) => ({
   overdueActiveCases: 0,
 });
 
+const percent = (part: number, whole: number) =>
+  whole > 0 ? (part / whole) * 100 : 0;
+const rounded = (value: number) => Math.round(value * 10) / 10;
+const mean = (values: number[]) =>
+  values.length > 0 ? sum(values, (value) => value) / values.length : 0;
+
+/** Every time a customer waited: from their first message to the next reply. */
+function waits(query: URLSearchParams) {
+  const days = new Set(daysBetween(query));
+  const target = Number(db.slaPolicy.targetMinutes);
+  return db.contacts
+    .flatMap((c) => {
+      const rows: Array<{
+        contact: Contact;
+        asked: string;
+        reply?: ChatMessage;
+      }> = [];
+      let asked: string | null = null;
+      for (const m of messagesOf(c)) {
+        if (!m.fromMe) asked ??= m.at;
+        else if (asked) {
+          rows.push({ contact: c, asked, reply: m });
+          asked = null;
+        }
+      }
+      if (asked) rows.push({ contact: c, asked });
+      return rows;
+    })
+    .filter((row) => days.has(dayOf(row.asked)))
+    .map((row) => {
+      const minutes =
+        (Date.parse(row.reply?.at ?? now()) - Date.parse(row.asked)) / 60_000;
+      // A last "thank you" in a closed chat needs no reply.
+      const excluded = !row.reply && row.contact.status === "resolved";
+      return { ...row, minutes, excluded, late: !excluded && minutes > target };
+    })
+    .filter((row) => row.reply || row.late || row.excluded);
+}
+type Waits = ReturnType<typeof waits>;
+const onTime = (rows: Waits) => {
+  const counted = rows.filter((row) => !row.excluded);
+  return percent(counted.filter((row) => !row.late).length, counted.length);
+};
+const waitStats = (rows: Waits) => {
+  const minutes = rows
+    .filter((row) => row.reply)
+    .map((row) => row.minutes)
+    .sort((a, b) => a - b);
+  return {
+    averageResponseTimeMinutes: mean(minutes),
+    medianResponseTimeMinutes: minutes[minutes.length >> 1] ?? 0,
+    maxResponseTimeMinutes: last(minutes) ?? 0,
+    minResponseTimeMinutes: minutes[0] ?? 0,
+    totalConversations: rows.filter((row) => !row.excluded).length,
+    withinSlaCount: rows.filter((row) => !row.excluded && !row.late).length,
+    slaComplianceRate: onTime(rows),
+    excludedCount: rows.filter((row) => row.excluded).length,
+  };
+};
+
+/** The same sums as the server's, over the messages of some days. */
+function engagement(days: Set<string>) {
+  const messages = db.messages.filter((m) => days.has(dayOf(m.at)));
+  const received = messages.filter((m) => !m.fromMe);
+  const wrote = new Set(received.map((m) => m.contactId));
+  const answered = new Set(
+    messages.filter((m) => m.fromMe).map((m) => m.contactId),
+  );
+  const active = new Set([...wrote, ...answered]).size;
+  const twoWay = [...wrote].filter((id) => answered.has(id)).length;
+  const replied = received.filter((m) => {
+    const at = Date.parse(m.at);
+    return db.messages.some(
+      (r) =>
+        r.fromMe &&
+        r.contactId === m.contactId &&
+        Date.parse(r.at) > at &&
+        Date.parse(r.at) < at + DAY,
+    );
+  }).length;
+  return {
+    active,
+    twoWay,
+    sent: messages.length - received.length,
+    received: received.length,
+    activeRate: percent(active, db.contacts.length),
+    twoWayRate: percent(twoWay, active),
+    responseRate: percent(replied, received.length),
+  };
+}
+
 // ── Settings ────────────────────────────────────────────────────────────────
 
 const account = (id: string) => {
@@ -501,6 +594,99 @@ function tagContact(id: string, tagId: string, isOn: boolean) {
   c.tagIds = c.tagIds.filter((t) => t !== tagId);
   if (isOn) c.tagIds.push(tagId);
   return ok();
+}
+
+const notifications: InAppNotification[] = [
+  ...db.contacts
+    .filter((c) => c.assignedTo === me.id)
+    .slice(0, 2)
+    .map((c) => ({
+      notificationType: "assignment" as const,
+      title: "Contact Assigned to You",
+      message: `You are now responsible for “${nameOf(c)}”`,
+      actionUrl: `/chat/${c.id}`,
+    })),
+  {
+    notificationType: "system" as const,
+    title: "WhatsApp connection offline",
+    message: `“${line.name}” has been offline for at least five minutes. Open Connections to check its current status and reconnect if needed.`,
+    actionUrl: "/settings/connections",
+  },
+].map((row, index, { length }) => {
+  const createdAt = new Date(Date.now() - (index * 5 + 1) * 1_200_000);
+  const isRead = index === length - 1;
+  return {
+    ...row,
+    id: crypto.randomUUID(),
+    userId: me.id,
+    metadata: null,
+    isRead,
+    readAt: isRead ? createdAt.toISOString() : null,
+    createdAt: createdAt.toISOString(),
+  };
+});
+const unread = () => notifications.filter((n) => !n.isRead);
+const markRead = (rows: InAppNotification[]) => {
+  for (const row of rows) {
+    row.isRead = true;
+    row.readAt = new Date().toISOString();
+  }
+  return rows.length;
+};
+
+/** Adds to the audit log what the server would record. */
+function record(
+  action: string,
+  entityType: string,
+  entityId: string,
+  details: Record<string, unknown> | null = null,
+) {
+  db.audit.unshift({
+    id: crypto.randomUUID(),
+    userId: me.id,
+    action,
+    entityType,
+    entityId,
+    details,
+    ipAddress: "203.0.113.10",
+    createdAt: new Date().toISOString(),
+    actor: { id: me.id, name: me.name, email: me.email },
+  });
+}
+record("user.login", "user", me.id);
+
+function deleteMessage(id: string) {
+  const m = message(id);
+  m.isDeleted = true;
+  record("message.deleted", "message", id, {
+    contactName: nameOf(chat(m.contactId)),
+    messageCount: 1,
+  });
+  return ok();
+}
+
+/** Kept until the page reloads, like every change in the demo. */
+function setAccess(userId: string, permissions: Partial<MemberPermissions>) {
+  const member = db.members.find((m) => m.userId === userId);
+  if (!member) throw new DemoError("Member not found.", 404);
+  const before = member.effectivePermissions;
+  const after = resolvePermissions(member.role, permissions);
+  member.permissions = permissions;
+  member.effectivePermissions = after;
+  const names = (allowed: boolean) =>
+    (Object.keys(after) as (keyof MemberPermissions)[])
+      .filter((key) => before[key] !== after[key] && after[key] === allowed)
+      .map((key) => key.replace("can_", "").replace(/_/g, " "))
+      .join(", ");
+  const [given, taken] = [names(true), names(false)];
+  if (given || taken) {
+    record("member.permissions_changed", "member", userId, {
+      memberName: member.name,
+      ...(given && { given }),
+      ...(taken && { taken }),
+    });
+  }
+  return data({ effectivePermissions: after });
 }
 
 const identity = ({ userId, name }: { userId: string; name: string }) => ({
@@ -728,14 +914,9 @@ const ROUTES: Record<string, Handler> = {
     if (body.isStarred !== undefined) m.isStarred = body.isStarred;
     return data(toMessage(m));
   },
-  "DELETE /messages/:id": (_request, id) => {
-    message(id).isDeleted = true;
-    return ok();
-  },
-  "DELETE /conversations/:id/messages/:message": (_request, _id, id) => {
-    message(id).isDeleted = true;
-    return ok();
-  },
+  "DELETE /messages/:id": (_request, id) => deleteMessage(id),
+  "DELETE /conversations/:id/messages/:message": (_request, _id, id) =>
+    deleteMessage(id),
   "POST /messages/:id/reaction": ({ body }, id) => {
     message(id).emoji = body.emoji || null;
     return data({ emoji: body.emoji, reactorJid: "me", isOwn: true });
@@ -811,6 +992,12 @@ const ROUTES: Record<string, Handler> = {
       }),
       meta: range(query),
     }),
+  // Every chat in the sample data is text; files are switched off here.
+  "GET /analytics/message-types": ({ query }) => {
+    const days = new Set(daysBetween(query));
+    const count = db.messages.filter((m) => days.has(dayOf(m.at))).length;
+    return data(count > 0 ? [{ type: "text", count }] : []);
+  },
   "GET /analytics/hourly": () =>
     data(
       Array.from({ length: 24 }, (_, hour) => ({
@@ -852,6 +1039,106 @@ const ROUTES: Record<string, Handler> = {
         };
       }),
     ),
+  "GET /analytics/engagement": ({ query }) => {
+    const all = engagement(new Set(daysBetween(query)));
+    return data({
+      // Files are a fifth of the score, and the sample chats have none.
+      engagementScore: Math.round(
+        all.activeRate * 0.25 + all.twoWayRate * 0.25 + all.responseRate * 0.3,
+      ),
+      averageMessagesPerContact: rounded(
+        (all.sent + all.received) / Math.max(all.active, 1),
+      ),
+      activeContactsRate: rounded(all.activeRate),
+      activeContacts: all.active,
+      totalContacts: db.contacts.length,
+      twoWayConversationRate: rounded(all.twoWayRate),
+      twoWayConversations: all.twoWay,
+      mediaEngagementRate: 0,
+      conversationsWithMedia: 0,
+      responseRate: rounded(all.responseRate),
+      messagesSent: all.sent,
+      messagesReceived: all.received,
+      meta: range(query),
+    });
+  },
+  "GET /analytics/engagement/trend": ({ query }) =>
+    data({
+      trend: daysBetween(query).map((date) => {
+        const day = engagement(new Set([date]));
+        return {
+          date,
+          engagementScore: Math.round(
+            day.activeRate * 0.5 + day.responseRate * 0.5,
+          ),
+          activeContacts: day.active,
+          messagesSent: day.sent,
+          messagesReceived: day.received,
+          responseRate: rounded(day.responseRate),
+        };
+      }),
+      meta: range(query),
+    }),
+  "GET /analytics/response-time": ({ query }) => {
+    const stats = waitStats(waits(query));
+    return data({
+      ...stats,
+      byKind: { direct: stats, group: waitStats([]) },
+      meta: range(query),
+    });
+  },
+  "GET /analytics/response-time/trend": ({ query }) => {
+    const rows = waits(query);
+    return data({
+      trend: daysBetween(query).map((date) => {
+        const day = rows.filter((row) => dayOf(row.asked) === date);
+        return {
+          date,
+          averageResponseTimeMinutes: waitStats(day).averageResponseTimeMinutes,
+          conversationCount: waitStats(day).totalConversations,
+          slaComplianceRate: onTime(day),
+        };
+      }),
+      meta: range(query),
+    });
+  },
+  "GET /analytics/response-time/team": ({ query }) => {
+    const rows = waits(query);
+    return data({
+      stats: db.members
+        .map(({ userId, email }) => {
+          const own = rows.filter((row) => row.reply?.userId === userId);
+          return {
+            userId,
+            email,
+            averageResponseTimeMinutes:
+              waitStats(own).averageResponseTimeMinutes,
+            totalResponses: own.length,
+            slaComplianceRate: onTime(own),
+          };
+        })
+        .sort(
+          (a, b) => a.averageResponseTimeMinutes - b.averageResponseTimeMinutes,
+        ),
+      meta: range(query),
+    });
+  },
+  "GET /analytics/sla-breaches": ({ query }) =>
+    data({
+      breaches: waits(query)
+        .filter((row) => row.late)
+        .sort((a, b) => b.minutes - a.minutes)
+        .slice(0, Number(query.get("limit") ?? 50))
+        .map((row) => ({
+          contactId: row.contact.id,
+          contactName: nameOf(row.contact),
+          inboundMessageTime: row.asked,
+          responseTime: row.reply?.at ?? null,
+          responseMinutes: row.minutes,
+          respondedBy: row.reply?.userId ?? null,
+        })),
+      meta: range(query),
+    }),
   "GET /conversations/stats/resolution": ({ query }) => {
     const stats = resolutionStats(inRange(query));
     return data({
@@ -896,6 +1183,26 @@ const ROUTES: Record<string, Handler> = {
       query,
     );
   },
+  "PATCH /companies/:id/members/:user": ({ body }, _id, userId) => {
+    const member = db.members.find((m) => m.userId === userId);
+    if (!member) throw new DemoError("Member not found.", 404);
+    const oldRole = member.role;
+    if (oldRole !== body.role) {
+      member.role = body.role;
+      member.permissions = {};
+      member.effectivePermissions = resolvePermissions(member.role);
+      record("member.role_changed", "member", userId, {
+        memberName: member.name,
+        oldRole,
+        newRole: member.role,
+      });
+    }
+    return data(member);
+  },
+  "PATCH /companies/:id/members/:user/permissions": ({ body }, _id, userId) =>
+    setAccess(userId, body),
+  "POST /companies/:id/members/:user/permissions/reset": (_, _id, userId) =>
+    setAccess(userId, {}),
   "GET /companies/:id/invitations": ({ query }) => page([], query),
   "GET /companies/:id/meta-app": () => data(null),
   "GET /companies/:id/sla-policy": () => data(db.slaPolicy),
@@ -919,16 +1226,30 @@ const ROUTES: Record<string, Handler> = {
   "GET /audit/actions": () => data(db.auditActions),
   "GET /audit/actors": () =>
     data([{ id: me.id, name: me.name, email: me.email }]),
-  "GET /notifications": ({ query }) => ({
-    data: [],
-    meta: {
-      total: 0,
-      unreadCount: 0,
-      limit: Number(query.get("limit") ?? 25),
-      offset: 0,
-    },
-  }),
-  "GET /notifications/count": () => data({ unreadCount: 0 }),
+  "GET /notifications": ({ query }) => {
+    const rows = query.get("unreadOnly") === "true" ? unread() : notifications;
+    const { data: shown, pagination } = page(rows, query, 25);
+    const { total, limit, offset } = pagination;
+    return {
+      data: shown,
+      meta: { total, unreadCount: unread().length, limit, offset },
+    };
+  },
+  "GET /notifications/count": () => data({ unreadCount: unread().length }),
+  "POST /notifications/read-all": () =>
+    data({ markedAsRead: markRead(unread()) }),
+  "PATCH /notifications/:id/read": (_request, id) => {
+    const found = notifications.find((n) => n.id === id);
+    if (!found) throw new DemoError("Notification not found.", 404);
+    markRead([found]);
+    return data(found);
+  },
+  "DELETE /notifications/:id": (_request, id) => {
+    const index = notifications.findIndex((n) => n.id === id);
+    if (index < 0) throw new DemoError("Notification not found.", 404);
+    notifications.splice(index, 1);
+    return data({ deleted: true });
+  },
   "GET /notifications/preferences": () => data(db.notificationPreferences),
   "PATCH /notifications/preferences": ({ body }) =>
     data(Object.assign(db.notificationPreferences, body)),

@@ -30,6 +30,7 @@ const READS: Partial<Record<string, Action>> = {
   getPaymentsOverview: reads.getPaymentsOverview,
   getDeliveries: reads.getDeliveries,
   getDashboardKPIs: reads.getDashboardKPIs,
+  getSalesToday: reads.getSalesToday,
   getContactSales: reads.getContactSales,
   getContactDraft: reads.getContactDraft,
   getOrderDrafts: reads.getOrderDrafts,

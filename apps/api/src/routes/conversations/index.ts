@@ -5,6 +5,7 @@ import { successData } from "../../lib/response.js";
 import { getAuthorizedMediaUrlOrNull } from "../../lib/storage.js";
 import { authMiddleware } from "../../middleware/auth.js";
 import { getRouteContext } from "../../middleware/context.js";
+import { requirePermission } from "../../middleware/permission.js";
 import { requireConversationVisibility } from "../../middleware/resource-visibility.js";
 import { tenantMiddleware } from "../../middleware/tenant.js";
 import { getChannelSpineWorkspaceAuthority } from "../../services/channel-spine-authority.service.js";
@@ -15,6 +16,7 @@ import {
   resolveConversationCounterparts,
   resolveConversationDisplayName,
 } from "../../services/conversation-display-name.service.js";
+import { PERMISSIONS } from "../../services/permission.service.js";
 import { neutralActionRoutes } from "./actions.js";
 import { analyticsRoutes } from "./analytics.js";
 import { conversationAssignmentRoutes } from "./assignment.js";
@@ -23,6 +25,8 @@ import { metadataRoutes } from "./metadata.js";
 import { stateRoutes } from "./state.js";
 
 export const conversationRoutes = new Hono();
+
+const canChange = requirePermission(PERMISSIONS.CAN_SEND_MESSAGES);
 
 /**
  * Tag ids arrive as a comma-separated query parameter. Anything that is not a
@@ -334,9 +338,9 @@ async function authorizeCounterpartAvatar(
 }
 
 conversationRoutes.use("/:id/*", requireConversationVisibility());
-conversationRoutes.post("/:id/archive", async (c) => {
+conversationRoutes.post("/:id/archive", canChange, async (c) => {
   const { tenantDb, companyId } = getRouteContext(c);
-  const conversationId = c.req.param("id");
+  const conversationId = c.req.param("id")!;
   const conversation = await tenantDb
     .selectFrom("conversations")
     .select(["id", "legacy_contact_id"])
@@ -377,9 +381,9 @@ conversationRoutes.post("/:id/archive", async (c) => {
   return successData(c, { id: conversationId, isArchived: true });
 });
 
-conversationRoutes.post("/:id/unarchive", async (c) => {
+conversationRoutes.post("/:id/unarchive", canChange, async (c) => {
   const { tenantDb, companyId } = getRouteContext(c);
-  const conversationId = c.req.param("id");
+  const conversationId = c.req.param("id")!;
   const conversation = await tenantDb
     .selectFrom("conversations")
     .select(["id", "legacy_contact_id"])

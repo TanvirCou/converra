@@ -34,6 +34,44 @@ const newOrder = (quantity: number) => ({
 });
 
 describe("the demo", () => {
+  test("counts the notifications nobody has seen yet", async () => {
+    const count = async () =>
+      (await call("/notifications/count")).body.data.unreadCount;
+    const list = async () => (await call("/notifications")).body;
+    const { data: rows, meta } = await list();
+    expect([rows.length, meta.unreadCount, await count()]).toEqual([3, 2, 2]);
+    await call(`/notifications/${rows[0].id}/read`, "PATCH");
+    expect(await count()).toBe(1);
+    expect((await call("/notifications?unreadOnly=true")).body.data).toEqual([
+      rows[1],
+    ]);
+    await call("/notifications/read-all", "POST");
+    expect(await count()).toBe(0);
+  });
+
+  test("records access changes and deleted messages", async () => {
+    const member = db.members.find((m) => m.role === "member");
+    if (!member) throw new Error("The sample data has no member");
+    const path = `/companies/${db.companyId}/members/${member.userId}`;
+    const latest = async () => (await call("/audit")).body.data[0];
+
+    await call(`${path}/permissions`, "PATCH", { can_export: true });
+    expect(await latest()).toMatchObject({
+      action: "member.permissions_changed",
+      details: { memberName: member.name, given: "export" },
+    });
+    await call(path, "PATCH", { role: "moderator" });
+    expect((await latest()).details).toMatchObject({
+      oldRole: "member",
+      newRole: "moderator",
+    });
+    await call(path, "PATCH", { role: "member" });
+    await call(`/messages/${db.messages[0].id}`, "DELETE");
+    expect((await latest()).action).toBe("message.deleted");
+    db.messages[0].isDeleted = false;
+    expect((await call("/audit?action=user.login")).body.data).toHaveLength(1);
+  });
+
   test("carries an order from the shelf to the paid delivery", async () => {
     const before = stockOf();
     const { orderId } = await sales("createChatOrder", newOrder(3));
@@ -137,6 +175,40 @@ describe("the demo", () => {
     expect(refused.body.error).toContain("switched off in the demo");
   });
 
+  test("shows the same sales numbers on the dashboard as in Sales", async () => {
+    const before = await sales("getSalesToday");
+    expect(before).toMatchObject({
+      openOrders: (await sales("getOrderBoard")).total,
+      dueBdt: (await sales("getPaymentsOverview", "today")).totalDueBdt,
+      aiOrders: (await sales("getOrderDrafts")).open.length,
+    });
+    const { orderId } = await sales("createChatOrder", newOrder(2));
+    const after = await sales("getSalesToday");
+    expect(after.openOrders).toBe(before.openOrders + 1);
+    expect(after.soldTodayBdt).toBe(before.soldTodayBdt + 1600);
+    await sales("cancelOrder", orderId);
+    expect(await sales("getSalesToday")).toEqual(before);
+  });
+
+  test("keeps the access given to a member, and can reset it", async () => {
+    const company = db.company.id;
+    const team = async () =>
+      (await call(`/companies/${company}/members`)).body.data as Body[];
+    const member = (await team()).find((m) => m.role === "member");
+    const access = `/companies/${company}/members/${member.userId}/permissions`;
+    const now = async () =>
+      (await team()).find((m) => m.userId === member.userId)
+        .effectivePermissions;
+    expect(await now()).toMatchObject({
+      can_view_orders: true,
+      can_edit_orders: false,
+    });
+    await call(access, "PATCH", { can_edit_orders: true });
+    expect((await now()).can_edit_orders).toBe(true);
+    await call(`${access}/reset`, "POST", {});
+    expect((await now()).can_edit_orders).toBe(false);
+  });
+
   test("holds no real people or addresses", () => {
     const data = readFileSync(new URL("./data.json", import.meta.url), "utf8");
     const emails = data.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) ?? [];
@@ -144,5 +216,51 @@ describe("the demo", () => {
     expect(
       emails.filter((e) => !/@(example\.com|s\.whatsapp\.net)$/.test(e)),
     ).toEqual([]);
+  });
+
+  test("answers the message mix like the rest of the dashboard", async () => {
+    const days = "?startDate=2026-12-01&endDate=2026-12-28";
+    const mix = await call(`/analytics/message-types${days}`);
+    const { body } = await call(`/analytics/messages${days}`);
+    const total = body.data.stats.reduce(
+      (sum: number, day: Body) => sum + day.sent + day.received,
+      0,
+    );
+    expect(mix.status).toBe(200);
+    expect(mix.body.data).toEqual(
+      total > 0 ? [{ type: "text", count: total }] : [],
+    );
+  });
+
+  test("reports how fast customers got a reply", async () => {
+    const { body } = await call("/analytics/response-time");
+    const trend = await call("/analytics/response-time/trend");
+    const late = await call("/analytics/sla-breaches");
+    const { totalConversations, withinSlaCount } = body.data;
+    expect(totalConversations).toBeGreaterThan(0);
+    expect(
+      trend.body.data.trend.reduce(
+        (sum: number, day: Body) => sum + day.conversationCount,
+        0,
+      ),
+    ).toBe(totalConversations);
+    expect(late.body.data.breaches.length).toBe(
+      totalConversations - withinSlaCount,
+    );
+  });
+
+  test("has an answer for every report the app asks for", async () => {
+    const asked = ["lib/api/analytics.ts", "hooks/analytics/useAnalytics.ts"]
+      .map((file) =>
+        readFileSync(new URL(`../${file}`, import.meta.url), "utf8"),
+      )
+      .flatMap((code) => code.match(/\/analytics\/[a-z/-]+/g) ?? []);
+    expect(asked.length).toBeGreaterThan(8);
+    for (const path of new Set(asked)) {
+      expect({ path, status: (await call(path)).status }).toEqual({
+        path,
+        status: 200,
+      });
+    }
   });
 });

@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Lock, Plus, Users } from "lucide-react";
 import { RightPanelSection } from "@/components/layout/right-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useWorkspace } from "@/contexts/workspace-context";
 import { useNoteList } from "@/hooks/useNoteList";
 import { NoteItem, type NoteItemNote } from "./NoteItem";
 import { useTranslation } from "react-i18next";
@@ -43,6 +44,7 @@ export function NotesList({
   onDelete,
 }: NotesListProps) {
   const { t } = useTranslation();
+  const canChange = useWorkspace().can("can_send_messages");
 
   const {
     showAddForm,
@@ -115,7 +117,9 @@ export function NotesList({
             <NoteItem
               key={note.id}
               note={note}
-              isOwner={isPrivate || note.userId === currentUserId}
+              isOwner={
+                canChange && (isPrivate || note.userId === currentUserId)
+              }
               isSystem={!isPrivate && note.authorName === "System"}
               onEdit={onEdit}
               onDelete={onDelete}
@@ -124,7 +128,7 @@ export function NotesList({
             />
           ))}
 
-          {showAddForm ? (
+          {!canChange ? null : showAddForm ? (
             <div className="rounded-lg border border-gray-200 dark:border-dark-border bg-white dark:bg-dark-elevated p-3 space-y-2">
               <textarea
                 value={newContent}

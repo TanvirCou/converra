@@ -9,6 +9,7 @@ export function decideContactAssignment(input: {
   currentAssigneeId?: string | null;
   targetIsCompanyMember: boolean;
   canAssignContacts: boolean;
+  canSendMessages: boolean;
 }): AssignmentDecision {
   if (!input.targetIsCompanyMember) return "target_not_member";
   const assigningAnotherUser = input.targetUserId !== input.actorUserId;
@@ -17,7 +18,8 @@ export function decideContactAssignment(input: {
   );
   if (
     !input.canAssignContacts &&
-    (assigningAnotherUser || takingAssignedContact)
+    // Claiming a free chat is for those who can answer it.
+    (assigningAnotherUser || takingAssignedContact || !input.canSendMessages)
   ) {
     return "permission_denied";
   }

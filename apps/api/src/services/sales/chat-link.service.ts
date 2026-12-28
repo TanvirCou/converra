@@ -111,6 +111,7 @@ export async function getContactSales(
     customerDue(ctx.db, business.id),
   ]);
   const { id, name, area, district, isActive } = business;
+  const seesOrders = ctx.permissions?.can_view_orders ?? true;
   return {
     business: {
       id,
@@ -120,12 +121,12 @@ export async function getContactSales(
       isActive,
       linked: business.contactId !== null,
     },
-    orderCount: Number(totals.count),
+    orderCount: seesOrders ? Number(totals.count) : null,
     completedRevenueBdt: ctx.permissions?.can_view_revenue
       ? Number(totals.revenue ?? 0)
       : null,
-    dueBdt,
-    recentOrders: recent.map((order) => ({
+    dueBdt: seesOrders ? dueBdt : 0,
+    recentOrders: (seesOrders ? recent : []).map((order) => ({
       id: order.id,
       externalOrderId: order.externalOrderId,
       orderedAt: order.orderedAt?.toISOString() ?? null,
