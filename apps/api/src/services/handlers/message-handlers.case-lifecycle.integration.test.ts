@@ -1158,7 +1158,12 @@ integrationTest(
       const calls: unknown[] = [];
       let online = false;
       globalThis.fetch = (async (_url: unknown, options?: RequestInit) => {
-        calls.push(JSON.parse(String(options?.body)));
+        const body = JSON.parse(String(options?.body)) as {
+          data?: { type?: string };
+        };
+        // The AI reply turns its typing sign off in the background, and that
+        // can land here at any moment. Only deliveries are being counted.
+        if (!body.data?.type?.startsWith("typing:")) calls.push(body);
         return online
           ? Response.json({ result: { responses: [{}] } })
           : new Response("offline", { status: 503 });
