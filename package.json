@@ -31,9 +31,9 @@
     "import:geosales": "bun run --cwd apps/api --env-file=../../.env src/scripts/import-geosales.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.12",
-    "knip": "6.34.0",
-    "turbo": "^2.10.12",
+    "@biomejs/biome": "2.6.12",
+    "knip": "6.58.0",
+    "turbo": "^2.11.17",
     "typescript": "^5.7.2"
   },
   "overrides": {
