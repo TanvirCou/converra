@@ -203,6 +203,7 @@ describe("Conversation tuple-keyset pagination", () => {
           .select("id")
           .where("contact_id", "=", contactId)
           .orderBy("timestamp", "desc")
+          .orderBy("seq", "desc")
           .orderBy("id", "desc")
           .execute();
         expect(allCollected).toEqual(allSorted.map((r) => r.id));

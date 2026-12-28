@@ -22,6 +22,28 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 1
 fi
 
+# CI splits the files over parallel jobs, each with its own database:
+# INTEGRATION_SHARD=2/3 runs every third file, starting at the second.
+if [ -n "${INTEGRATION_SHARD:-}" ]; then
+  case "$INTEGRATION_SHARD" in
+    [1-9]/[1-9]) ;;
+    *) echo "FATAL: INTEGRATION_SHARD must look like 2/3" >&2; exit 1 ;;
+  esac
+  shard=${INTEGRATION_SHARD%/*}
+  shards=${INTEGRATION_SHARD#*/}
+  if [ "$shard" -gt "$shards" ]; then
+    echo "FATAL: INTEGRATION_SHARD $INTEGRATION_SHARD is out of range" >&2
+    exit 1
+  fi
+  selected=()
+  for i in "${!files[@]}"; do
+    if [ $((i % shards)) -eq $((shard - 1)) ]; then
+      selected+=("${files[$i]}")
+    fi
+  done
+  files=("${selected[@]}")
+fi
+
 echo "Discovered ${#files[@]} TypeScript integration test files:"
 for f in "${files[@]}"; do
   echo "  $f"

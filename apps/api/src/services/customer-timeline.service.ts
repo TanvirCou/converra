@@ -19,6 +19,8 @@ export interface CustomerThreadSet {
 /** A position in the timeline: the message last returned. */
 export interface TimelineCursor {
   timestamp: Date;
+  /** Ingestion order; 0 for messages stored before `messages.seq` existed. */
+  seq: number;
   id: string;
 }
 
@@ -110,7 +112,7 @@ export async function resolveCustomerThreads(
 
 export function encodeTimelineCursor(cursor: TimelineCursor): string {
   return Buffer.from(
-    `${cursor.timestamp.toISOString()}|${cursor.id}`,
+    `${cursor.timestamp.toISOString()}|${cursor.seq}|${cursor.id}`,
     "utf8",
   ).toString("base64url");
 }
@@ -124,12 +126,14 @@ export function encodeTimelineCursor(cursor: TimelineCursor): string {
  */
 export function decodeTimelineCursor(value: string): TimelineCursor | null {
   const decoded = Buffer.from(value, "base64url").toString("utf8");
-  const separator = decoded.indexOf("|");
-  if (separator < 0) return null;
-  const timestamp = new Date(decoded.slice(0, separator));
-  const id = decoded.slice(separator + 1);
-  if (Number.isNaN(timestamp.getTime()) || !id) return null;
-  return { timestamp, id };
+  const [time, seqText, id] = decoded.split("|");
+  if (!time || !seqText || !id) return null;
+  const timestamp = new Date(time);
+  const seq = Number(seqText);
+  if (Number.isNaN(timestamp.getTime()) || !Number.isSafeInteger(seq)) {
+    return null;
+  }
+  return { timestamp, seq, id };
 }
 
 export interface TimelinePage {
@@ -141,9 +145,11 @@ export interface TimelinePage {
 /**
  * One page of a customer's history, interleaved across their threads.
  *
- * `(timestamp, id)` is a total order across conversations and is the trailing
- * key of both message indexes, so every thread shares one cursor and each scan
- * is index-backed. A single query spanning both anchors is not an option: the
+ * `(timestamp, seq, id)` is a total order across conversations, so every thread
+ * shares one cursor. The cursor must compare on exactly the key the rows are
+ * sorted by: WhatsApp times are whole seconds, so ties are common, and a
+ * shorter key drops messages that share a second at a page boundary. Both
+ * message indexes lead with the timestamp, which keeps each scan index-backed. A single query spanning both anchors is not an option: the
  * index runner records that a COALESCE across `contact_id` and
  * `conversation_id` can use neither index, and measured forty milliseconds
  * against over five minutes.
@@ -184,7 +190,7 @@ export async function listCustomerTimeline(
   // infinite scroll is a spinner that never resolves.
   const probe = input.limit + 1;
   const keyset = input.cursor
-    ? sql<boolean>`(timestamp, id) < (${input.cursor.timestamp}, ${input.cursor.id}::uuid)`
+    ? sql<boolean>`(timestamp, COALESCE(seq, 0), id) < (${input.cursor.timestamp}, ${input.cursor.seq}::bigint, ${input.cursor.id}::uuid)`
     : sql<boolean>`TRUE`;
 
   const [byConversation, byContact] = await Promise.all([
@@ -195,7 +201,7 @@ export async function listCustomerTimeline(
           .where("conversation_id", "in", conversationIds)
           .where(keyset)
           .orderBy("timestamp", "desc")
-          .orderBy("seq", "desc")
+          .orderBy(sql`COALESCE(seq, 0)`, "desc")
           .orderBy("id", "desc")
           .limit(probe)
           .execute()
@@ -210,7 +216,7 @@ export async function listCustomerTimeline(
           .where("contact_id", "in", contactIds)
           .where(keyset)
           .orderBy("timestamp", "desc")
-          .orderBy("seq", "desc")
+          .orderBy(sql`COALESCE(seq, 0)`, "desc")
           .orderBy("id", "desc")
           .limit(probe)
           .execute()
@@ -228,7 +234,11 @@ export async function listCustomerTimeline(
     messages: page,
     hasMore: merged.length > input.limit,
     nextCursor: last
-      ? encodeTimelineCursor({ timestamp: last.timestamp, id: last.id })
+      ? encodeTimelineCursor({
+          timestamp: last.timestamp,
+          seq: seqOf(last),
+          id: last.id,
+        })
       : null,
   };
 }
@@ -243,8 +253,11 @@ export async function listCustomerTimeline(
 function compareNewestFirst(left: MessageDbRow, right: MessageDbRow): number {
   const difference = right.timestamp.getTime() - left.timestamp.getTime();
   if (difference !== 0) return difference;
-  const rightSeq = right.seq != null ? Number(right.seq) : 0;
-  const leftSeq = left.seq != null ? Number(left.seq) : 0;
-  if (rightSeq !== leftSeq) return rightSeq - leftSeq;
+  const bySeq = seqOf(right) - seqOf(left);
+  if (bySeq !== 0) return bySeq;
   return right.id.localeCompare(left.id);
+}
+
+function seqOf(message: MessageDbRow): number {
+  return message.seq != null ? Number(message.seq) : 0;
 }

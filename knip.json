@@ -8,7 +8,10 @@
     "apps/api": {
       "entry": ["src/index.ts", "src/scripts/*.ts", "src/**/*.test.ts"],
       "project": ["src/**/*.ts"],
-      "ignore": ["src/services/ai-agent/ecommerce/index.ts"]
+      "ignore": [
+        "src/services/ai-agent/audio.service.ts",
+        "src/services/ai-agent/ecommerce/index.ts"
+      ]
     },
     "apps/web": {
       "entry": ["src/**/*.test.{ts,tsx}"],
@@ -17,7 +20,7 @@
         "src/components/chat/ConversationLifecycleActions.tsx",
         "src/components/chat/ResolveConversationDialog.tsx",
         "src/components/whatsapp/ConnectionAiSimulatorModal.tsx",
-        "src/pages/RegisterPage.tsx"
+        "src/sales/compat/escape-html.ts"
       ]
     },
     "packages/database": {

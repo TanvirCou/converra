@@ -15,7 +15,7 @@ const source = readFileSync(
 );
 
 function tabContent(value: string): string {
-  const start = source.indexOf(`<TabsContent value="${value}">`);
+  const start = source.indexOf(`<TabsContent value="${value}"`);
   expect(start).toBeGreaterThan(-1);
   return source.slice(start, source.indexOf("</TabsContent>", start));
 }

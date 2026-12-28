@@ -162,11 +162,16 @@ describe("listCustomerTimeline", () => {
         }
 
         // Alternating channels, plus two messages sharing a timestamp so a
-        // page boundary can fall on the tie.
+        // page boundary falls on the tie. Pages of three, newest first, are
+        // 7 6 5 | 4 3 2 | 1 0. Message 5 arrived after message 4 but has the
+        // lower id, so a cursor that leaves out arrival order loses message 4.
         const sent: string[] = [];
         for (let index = 0; index < 8; index++) {
           const channel = index % 2 === 0 ? "whatsapp" : "telegram";
-          const id = crypto.randomUUID();
+          const id =
+            index === 4 || index === 5
+              ? `${index === 5 ? "0" : "f"}${crypto.randomUUID().slice(1)}`
+              : crypto.randomUUID();
           sent.push(id);
           await tenantDb
             .insertInto("messages")

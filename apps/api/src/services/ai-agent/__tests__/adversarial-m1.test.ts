@@ -9,6 +9,10 @@
 
 import { describe, expect, it } from "bun:test";
 import { formatError } from "../../../lib/logger.js";
+import {
+  DEFAULT_FALLBACK_GEMINI_MODEL,
+  DEFAULT_PRIMARY_GEMINI_MODEL,
+} from "../constants.js";
 import { AiOrchestratorService } from "../ai-orchestrator.service.js";
 import { GeminiClient, GeminiServiceError } from "../gemini/gemini.client.js";
 import {
@@ -222,7 +226,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
     it("handles rapid burst of HTTP 429 on primary model and falls back cleanly", async () => {
       const harness = new GeminiOfflineSimulationHarness();
       harness.simulateModelFailure(
-        "gemini-2.0-flash",
+        DEFAULT_PRIMARY_GEMINI_MODEL,
         429,
         "Rate limit exceeded (Quota exhausted)",
       );
@@ -249,22 +253,22 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
       });
 
       expect(result.isFallback).toBe(true);
-      expect(result.modelUsed).toBe("gemini-1.5-flash");
+      expect(result.modelUsed).toBe(DEFAULT_FALLBACK_GEMINI_MODEL);
       expect(result.text).toBe("Fallback response successfully generated");
       expect(harness.callHistory.length).toBe(2);
-      expect(harness.callHistory[0].model).toBe("gemini-2.0-flash");
-      expect(harness.callHistory[1].model).toBe("gemini-1.5-flash");
+      expect(harness.callHistory[0].model).toBe(DEFAULT_PRIMARY_GEMINI_MODEL);
+      expect(harness.callHistory[1].model).toBe(DEFAULT_FALLBACK_GEMINI_MODEL);
     });
 
     it("throws structured GeminiServiceError when BOTH primary and fallback models fail with 429", async () => {
       const harness = new GeminiOfflineSimulationHarness();
       harness.simulateModelFailure(
-        "gemini-2.0-flash",
+        DEFAULT_PRIMARY_GEMINI_MODEL,
         429,
         "Primary rate limited",
       );
       harness.simulateModelFailure(
-        "gemini-1.5-flash",
+        DEFAULT_FALLBACK_GEMINI_MODEL,
         429,
         "Fallback rate limited",
       );
@@ -291,7 +295,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
         expect(err).toBeInstanceOf(GeminiServiceError);
         const serviceErr = err as GeminiServiceError;
         expect(serviceErr.statusCode).toBe(429);
-        expect(serviceErr.modelAttempted).toBe("gemini-1.5-flash");
+        expect(serviceErr.modelAttempted).toBe(DEFAULT_FALLBACK_GEMINI_MODEL);
         expect(serviceErr.message).toContain("Gemini service unavailable");
       }
     });
@@ -343,7 +347,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
       (client as unknown as { ai: unknown }).ai = {
         models: {
           generateContent: async (params: { model: string }) => {
-            if (params.model === "gemini-2.0-flash") {
+            if (params.model === DEFAULT_PRIMARY_GEMINI_MODEL) {
               primaryCalled = true;
               await new Promise((r) => setTimeout(r, 150));
               return { text: "Too late" };
@@ -412,7 +416,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
       (client as unknown as { ai: unknown }).ai = {
         models: {
           generateContent: async (params: { model: string }) => {
-            if (params.model === "gemini-2.0-flash") {
+            if (params.model === DEFAULT_PRIMARY_GEMINI_MODEL) {
               primaryHit = true;
               const err = new Error(
                 "[GoogleGenAI] The candidate's finish_reason is SAFETY, and no text was returned",
@@ -452,7 +456,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
         models: {
           generateContent: async (params: { model: string }) => {
             callCount++;
-            if (params.model === "gemini-2.0-flash" && callCount % 2 === 0) {
+            if (params.model === DEFAULT_PRIMARY_GEMINI_MODEL && callCount % 2 === 0) {
               const err = Object.assign(new Error("Transient 429"), {
                 status: 429,
               });
@@ -499,7 +503,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
           await new Promise((r) => setTimeout(r, 50));
           return {
             text: "Response",
-            modelUsed: "gemini-2.0-flash",
+            modelUsed: DEFAULT_PRIMARY_GEMINI_MODEL,
             isFallback: false,
             usage: { promptTokens: 10, candidatesTokens: 5, totalTokens: 15 },
             latencyMs: 50,
@@ -620,7 +624,7 @@ describe("Milestone 1 Adversarial Stress Suite", () => {
           await new Promise((r) => setTimeout(r, 20));
           return {
             text: "Delivered despite assignment",
-            modelUsed: "gemini-2.0-flash",
+            modelUsed: DEFAULT_PRIMARY_GEMINI_MODEL,
             isFallback: false,
             usage: { promptTokens: 10, candidatesTokens: 5, totalTokens: 15 },
             latencyMs: 20,

@@ -14,6 +14,10 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import {
+  DEFAULT_FALLBACK_GEMINI_MODEL,
+  DEFAULT_PRIMARY_GEMINI_MODEL,
+} from "../constants.js";
 import { AiOrchestratorService } from "../ai-orchestrator.service.js";
 import { orderFlowManager } from "../conversation/order-flow.js";
 import {
@@ -478,12 +482,12 @@ Hope this helps!`;
 
     test("handles Gemini API failure gracefully with courteous error fallback", async () => {
       harness.simulateModelFailure(
-        "gemini-2.0-flash",
+        DEFAULT_PRIMARY_GEMINI_MODEL,
         500,
         "Internal Server Error",
       );
       harness.simulateModelFailure(
-        "gemini-1.5-flash",
+        DEFAULT_FALLBACK_GEMINI_MODEL,
         500,
         "Internal Server Error",
       );

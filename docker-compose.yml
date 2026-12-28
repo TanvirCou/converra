@@ -154,10 +154,14 @@ services:
     image: converra-dev-orchestrator:latest
     container_name: converra-orchestrator
     environment:
-      NATS_URL: nats://service:development_service_nats_0123456789abcdef@nats:4222
-      WORKER_NATS_URL: nats://worker:development_worker_nats_0123456789abcdef@nats:4222
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/converra?sslmode=disable
-      WORKER_DATABASE_URL: postgresql://converra_worker:development_worker_password_0123456789abcdef@postgres:5432/converra?sslmode=disable
+      # Passwords come from the same files as the other services; the entrypoint
+      # builds the NATS and PostgreSQL URLs from them.
+      POSTGRES_USER: postgres
+      POSTGRES_DB: converra
+      POSTGRES_PASSWORD_FILE: /run/dev-secrets/postgres_password
+      WORKER_POSTGRES_PASSWORD_FILE: /run/dev-secrets/worker_postgres_password
+      NATS_SERVICE_PASSWORD_FILE: /run/dev-secrets/nats_service_password
+      NATS_WORKER_PASSWORD_FILE: /run/dev-secrets/nats_worker_password
       ORCHESTRATOR_NODE_ID: dev-node-1
       WHATSAPP_BINARY_PATH: /usr/local/bin/whatsapp-worker
       ORCHESTRATOR_ROOT_MANAGER_APPROVED: "true"
@@ -168,6 +172,14 @@ services:
       S3_ACCESS_KEY: minioadmin
       S3_SECRET_KEY: minioadmin
       S3_FORCE_PATH_STYLE: "true"
+    entrypoint: ["/bin/sh", "/usr/local/bin/secret-entrypoint.sh"]
+    command: ["/usr/local/bin/orchestrator"]
+    volumes:
+      - ./infrastructure/docker/secret-entrypoint.sh:/usr/local/bin/secret-entrypoint.sh:ro
+      - ${DEV_RUNTIME_DIR:-.dev-runtime}/postgres_password:/run/dev-secrets/postgres_password:ro
+      - ${DEV_RUNTIME_DIR:-.dev-runtime}/worker_postgres_password:/run/dev-secrets/worker_postgres_password:ro
+      - ${DEV_RUNTIME_DIR:-.dev-runtime}/nats_service_password:/run/dev-secrets/nats_service_password:ro
+      - ${DEV_RUNTIME_DIR:-.dev-runtime}/nats_worker_password:/run/dev-secrets/nats_worker_password:ro
     depends_on:
       postgres:
         condition: service_healthy
