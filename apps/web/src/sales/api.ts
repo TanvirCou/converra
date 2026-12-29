@@ -212,6 +212,7 @@ export const saveSalesSettings =
         useSuggestedSteps: boolean;
         deliveryFees: S.DeliveryFee[];
         aiOrders: boolean;
+        aiPictures: boolean;
         invoice: { [K in keyof S.InvoiceDetails]?: string };
       }>,
     ]

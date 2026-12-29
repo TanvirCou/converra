@@ -79,5 +79,8 @@ export function DraftBanner({
 
 export const draftItemsText = (draft: Pick<OrderDraft, "items">) =>
   draft.items
-    .map((item) => `${item.quantity} x ${item.sourceProductName}`)
+    .map(
+      (item) =>
+        `${item.quantity} x ${item.sourceProductName}${item.note ? ` (${item.note})` : ""}`,
+    )
     .join(", ");

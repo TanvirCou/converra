@@ -43,3 +43,29 @@ export function orderBalance(order: {
 /** "INV-0042" */
 export const invoiceLabel = (number: number) =>
   `INV-${String(number).padStart(4, "0")}`;
+
+/** Rows on one page of the Payments lists. */
+export const PAYMENTS_PAGE_SIZE = 10;
+
+/** The page asked for, or the last one when the list has become shorter. */
+export const paymentsPage = (asked: number, count: number) =>
+  Math.min(
+    Math.max(1, asked),
+    Math.max(1, Math.ceil(count / PAYMENTS_PAGE_SIZE)),
+  );
+
+/** Finds a customer by part of the name, or of the number however it is written. */
+export function matchesCustomer(
+  search: string,
+  customer: { name: string; phone: string | null },
+): boolean {
+  const wanted = search.trim().toLowerCase();
+  if (customer.name.toLowerCase().includes(wanted)) return true;
+  if (!/^[\d\s+()-]+$/.test(wanted)) return false;
+  // 01711…, 8801711… and +880 1711… are the same number.
+  const digits = wanted.replace(/\D/g, "").replace(/^(?:00)?(?:88)?0/, "");
+  return (
+    digits.length > 0 &&
+    (customer.phone ?? "").replace(/\D/g, "").includes(digits)
+  );
+}

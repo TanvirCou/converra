@@ -477,6 +477,73 @@ export function AuditLog({ companyId, canExport = false }: AuditLogProps) {
           renderSubRow={(log) =>
             expandedId === log.id ? <AuditDetails log={log} t={t} /> : null
           }
+          renderCard={(log) => {
+            const expanded = expandedId === log.id;
+            const occurredAt = dayjs(log.createdAt);
+            return (
+              <div className="p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <Actor actor={log.actor} />
+                  <time
+                    dateTime={log.createdAt}
+                    className="shrink-0 text-right text-[11px] leading-4 text-[#637571] dark:text-dark-text-secondary"
+                  >
+                    <span className="block">
+                      {occurredAt.format("MMM D, YYYY")}
+                    </span>
+                    <span className="block">
+                      {occurredAt.format("HH:mm:ss")}
+                    </span>
+                  </time>
+                </div>
+                <p className="mt-3 break-words text-sm font-medium text-[#203631] dark:text-dark-text-primary">
+                  {formatAuditActivity(log, t)}
+                </p>
+                <div className="mt-3 flex items-center justify-between gap-3 border-t border-[#eaf4f2] pt-2 dark:border-dark-border">
+                  <span className="flex min-w-0 items-center gap-2 text-xs text-[#637571] dark:text-dark-text-secondary">
+                    <span
+                      className={cn(
+                        "h-2 w-2 shrink-0 rounded-full",
+                        auditActionDot(log.action),
+                      )}
+                    />
+                    <span className="truncate">
+                      {formatAuditAction(log.action)}
+                    </span>
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setExpandedId(expanded ? null : log.id)}
+                    aria-expanded={expanded}
+                    className="-mr-2 h-9 shrink-0 gap-1 px-2 text-xs text-brand-700 dark:text-brand-300"
+                  >
+                    {t("audit.details", "Details")}
+                    <ChevronRight
+                      className={cn(
+                        "h-4 w-4 transition-transform",
+                        expanded && "rotate-90",
+                      )}
+                    />
+                  </Button>
+                </div>
+                {expanded && (
+                  <div className="mt-2 space-y-3 border-t border-[#eaf4f2] pt-3 text-sm dark:border-dark-border">
+                    {log.ipAddress && (
+                      <dl>
+                        <Detail
+                          label={t("audit.ipAddressLabel", "IP address")}
+                          value={log.ipAddress}
+                          mono
+                        />
+                      </dl>
+                    )}
+                    <AuditDetails log={log} t={t} />
+                  </div>
+                )}
+              </div>
+            );
+          }}
           tableLabel={t("audit.tableLabel", "Workspace audit log")}
           emptyTitle={t(
             "audit.emptyTitle",

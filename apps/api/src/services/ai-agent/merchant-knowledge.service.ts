@@ -3,9 +3,9 @@
  * Supports global company settings and granular per-WhatsApp-connection settings.
  */
 
-import { db } from "@converra/database";
+import { type Database, db } from "@converra/database";
 import type { SlaPolicy } from "@converra/shared";
-import { sql } from "kysely";
+import { type Selectable, sql } from "kysely";
 import { createLogger, formatError } from "../../lib/logger.js";
 import { canStoreChannelCredentials } from "../channel-credential.service.js";
 import { openSecret, sealSecret } from "../sales/secrets.js";
@@ -110,6 +110,30 @@ async function openKey(
   }
 }
 
+/** A stored set of rules, without its store name: that has its own fallbacks. */
+const fromRow = (
+  row: Selectable<Database["connection_ai_settings"]>,
+): Partial<MerchantAiSettings> => ({
+  enabled: row.enabled,
+  personaName: row.persona_name || undefined,
+  personaTone:
+    (row.persona_tone as MerchantAiSettings["personaTone"]) || undefined,
+  insideDhakaFee: Number(row.inside_dhaka_fee),
+  subDhakaFee: Number(row.sub_dhaka_fee),
+  outsideDhakaFee: Number(row.outside_dhaka_fee),
+  outsideDhakaAdvanceRequired: row.outside_dhaka_advance_required,
+  outsideDhakaAdvanceAmount: Number(row.outside_dhaka_advance_amount),
+  customInstructions: row.custom_instructions || undefined,
+  faqs:
+    Array.isArray(row.faqs) && row.faqs.length > 0
+      ? (row.faqs as MerchantFaq[])
+      : undefined,
+});
+
+/**
+ * Rules live in `connection_ai_settings`, one row per line. The row whose
+ * connection is the company's own id holds the rules for all lines.
+ */
 export class MerchantKnowledgeService {
   private customSettings = new Map<string, Partial<MerchantAiSettings>>();
   private companyAiSettingsCache = new Map<
@@ -355,6 +379,7 @@ export class MerchantKnowledgeService {
    */
   async getMerchantSettings(companyId: string): Promise<MerchantAiSettings> {
     const custom = this.customSettings.get(companyId);
+    const [shared] = await this.readRules(companyId);
 
     let storeName = "Converra Store";
 
@@ -375,85 +400,106 @@ export class MerchantKnowledgeService {
     }
 
     return this.mergeWithDefaults(companyId, undefined, {
-      storeName,
+      ...(shared && fromRow(shared)),
+      storeName: shared?.store_name || storeName,
       ...custom,
     });
   }
 
   /**
-   * Retrieves AI configuration for a specific WhatsApp connection.
+   * What the AI follows on one line: its own rules, else the rules for all
+   * lines, else the defaults.
    */
   async getConnectionSettings(
     companyId: string,
     connectionId: string,
   ): Promise<MerchantAiSettings> {
-    const customKey = `${companyId}:${connectionId}`;
-    const inMemory = this.customSettings.get(customKey);
+    const inMemory = this.customSettings.get(`${companyId}:${connectionId}`);
     if (inMemory) {
       return this.mergeWithDefaults(companyId, connectionId, inMemory);
     }
 
+    const rows = await this.readRules(companyId, connectionId);
+    const row =
+      rows.find((r) => r.connection_id === connectionId) ??
+      rows.find((r) => r.connection_id === companyId);
+    return this.mergeWithDefaults(companyId, connectionId, {
+      ...(row && fromRow(row)),
+      storeName:
+        row?.store_name ||
+        (await this.getLineName(companyId, connectionId)) ||
+        "Converra Store",
+    });
+  }
+
+  /**
+   * The rules for all lines, which any line without its own follows. An empty
+   * store name means each line goes by its own.
+   */
+  async getSharedSettings(companyId: string): Promise<MerchantAiSettings> {
+    const [row] = await this.readRules(companyId);
+    return this.mergeWithDefaults(companyId, undefined, {
+      ...(row && fromRow(row)),
+      storeName: row?.store_name ?? "",
+    });
+  }
+
+  saveSharedSettings(
+    companyId: string,
+    settings: Partial<MerchantAiSettings>,
+  ): Promise<MerchantAiSettings> {
+    return this.saveRules(companyId, companyId, settings);
+  }
+
+  /** Puts one line, or every line, back on the rules for all lines. */
+  async dropOwnSettings(
+    companyId: string,
+    connectionId?: string,
+  ): Promise<void> {
+    let query = db
+      .deleteFrom("connection_ai_settings")
+      .where("company_id", "=", companyId)
+      .where("connection_id", "!=", companyId);
+    if (connectionId) query = query.where("connection_id", "=", connectionId);
+    await query.execute();
+  }
+
+  /** The rules for all lines and, when asked for, one line's own. */
+  private async readRules(companyId: string, connectionId?: string) {
     try {
-      const row = await db
+      return await db
         .selectFrom("connection_ai_settings")
         .selectAll()
         .where("company_id", "=", companyId)
-        .where("connection_id", "=", connectionId)
-        .executeTakeFirst();
-
-      if (row) {
-        return {
+        .where("connection_id", "in", [
           companyId,
-          connectionId,
-          enabled: row.enabled,
-          storeName: row.store_name || "Converra Store",
-          personaName: row.persona_name || "Maya",
-          personaTone:
-            (row.persona_tone as "friendly" | "formal" | "enthusiastic") ||
-            "friendly",
-          insideDhakaFee: Number(
-            row.inside_dhaka_fee ?? DEFAULT_DELIVERY_FEES.INSIDE_DHAKA,
-          ),
-          subDhakaFee: Number(
-            row.sub_dhaka_fee ?? DEFAULT_DELIVERY_FEES.SUB_DHAKA,
-          ),
-          outsideDhakaFee: Number(
-            row.outside_dhaka_fee ?? DEFAULT_DELIVERY_FEES.OUTSIDE_DHAKA,
-          ),
-          outsideDhakaAdvanceRequired:
-            row.outside_dhaka_advance_required ?? true,
-          outsideDhakaAdvanceAmount: Number(
-            row.outside_dhaka_advance_amount ??
-              DEFAULT_OUTSIDE_DHAKA_ADVANCE_AMOUNT,
-          ),
-          paymentMethods: ["Cash on Delivery (COD)", "bKash Merchant", "Nagad"],
-          customInstructions: row.custom_instructions || undefined,
-          faqs:
-            Array.isArray(row.faqs) && row.faqs.length > 0
-              ? (row.faqs as MerchantFaq[])
-              : undefined,
-        };
-      }
+          ...(connectionId ? [connectionId] : []),
+        ])
+        .execute();
     } catch {
-      // Fall back to connection metadata lookup
+      return [];
     }
+  }
 
-    let storeName = "Converra Store";
+  /** What a WhatsApp number, Page, account or bot is called. */
+  private async getLineName(companyId: string, connectionId: string) {
     try {
       const tenantDb = getTenantConnection(companyId);
-      const conn = await tenantDb
+      const number = await tenantDb
         .selectFrom("whatsapp_connections")
-        .select(["name"])
+        .select("name")
         .where("id", "=", connectionId)
         .executeTakeFirst();
-      if (conn?.name) {
-        storeName = conn.name;
-      }
+      if (number) return number.name;
+      const account = await tenantDb
+        .selectFrom("channel_accounts")
+        .select("display_name")
+        .where("id", "=", connectionId)
+        .executeTakeFirst();
+      return account?.display_name ?? null;
     } catch {
-      // Ignore
+      return null;
     }
-
-    return this.mergeWithDefaults(companyId, connectionId, { storeName });
   }
 
   /**
@@ -464,12 +510,24 @@ export class MerchantKnowledgeService {
     connectionId: string,
     settings: Partial<MerchantAiSettings>,
   ): Promise<MerchantAiSettings> {
-    const current = await this.getConnectionSettings(companyId, connectionId);
+    return this.saveRules(companyId, connectionId, settings);
+  }
+
+  /** `target` is a line, or the company itself for the rules of all lines. */
+  private async saveRules(
+    companyId: string,
+    target: string,
+    settings: Partial<MerchantAiSettings>,
+  ): Promise<MerchantAiSettings> {
+    const shared = target === companyId;
+    const current = shared
+      ? await this.getSharedSettings(companyId)
+      : await this.getConnectionSettings(companyId, target);
     const updated: MerchantAiSettings = {
       ...current,
       ...settings,
       companyId,
-      connectionId,
+      connectionId: shared ? undefined : target,
     };
 
     const faqsJson = JSON.stringify(updated.faqs || []);
@@ -492,7 +550,7 @@ export class MerchantKnowledgeService {
         updated_at
       ) VALUES (
         ${companyId}::uuid,
-        ${connectionId}::uuid,
+        ${target}::uuid,
         ${updated.enabled},
         ${updated.personaName},
         ${updated.personaTone},
@@ -522,7 +580,9 @@ export class MerchantKnowledgeService {
         updated_at = now()
     `.execute(db);
 
-    this.customSettings.set(`${companyId}:${connectionId}`, updated);
+    // Read back from the database from now on: the rules for all lines, or a
+    // line's return to them, may be saved by another process.
+    this.customSettings.delete(`${companyId}:${target}`);
     return updated;
   }
 
@@ -594,7 +654,8 @@ export class MerchantKnowledgeService {
     }
 
     return connections.map((conn) => {
-      const row = settingsMap.get(conn.id);
+      const own = settingsMap.get(conn.id);
+      const row = own ?? settingsMap.get(companyId);
       return {
         connectionId: conn.id,
         connectionName: conn.name,
@@ -602,6 +663,8 @@ export class MerchantKnowledgeService {
         phoneNumber: conn.phone_number,
         jid: conn.jid,
         status: conn.status,
+        /** Off when the line follows the rules for all lines. */
+        hasOwnRules: Boolean(own),
         enabled: row ? row.enabled : true,
         personaName: row?.persona_name || "Maya",
         personaTone: row?.persona_tone || "friendly",

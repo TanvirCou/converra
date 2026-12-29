@@ -45,7 +45,7 @@ export function AttachmentPreviewDialog({
 }: AttachmentPreviewDialogProps) {
   const { t } = useTranslation();
 
-  const [caption, setCaption] = useState("");
+  const [caption, setCaption] = useState(attachments[0]?.caption ?? "");
   const [activeIndex, setActiveIndex] = useState(0);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [isSending, setIsSending] = useState(false);
@@ -298,7 +298,7 @@ export function AttachmentPreviewDialog({
                   onKeyDown={handleCaptionKeyDown}
                   disabled={isBusy}
                   maxLength={MAX_CAPTION_LENGTH}
-                  rows={1}
+                  rows={Math.min(4, caption.split("\n").length)}
                   autoFocus
                   placeholder={t("chat.addCaption", "Add a caption…")}
                   aria-label={t("chat.attachmentCaption", "Attachment caption")}

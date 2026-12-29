@@ -5,6 +5,7 @@ import {
   type Fulfilment,
   type ItemChoice,
   itemName,
+  neededText,
   type OrderItemInput,
   productUnitPrice,
 } from "@converra/shared";
@@ -22,6 +23,8 @@ export interface OrderLine {
   choices: ItemChoice[];
   /** The price the catalog gave, so a price typed by hand is left alone. */
   listPrice: string;
+  /** For this item only. Null until someone wants to write one. */
+  note: string | null;
 }
 
 export const newLine = (line: Partial<OrderLine> = {}): OrderLine => ({
@@ -32,6 +35,7 @@ export const newLine = (line: Partial<OrderLine> = {}): OrderLine => ({
   price: "",
   choices: [],
   listPrice: "",
+  note: null,
   ...line,
 });
 
@@ -55,6 +59,7 @@ export const fromDraftItem = (item: DraftItem): OrderLine => {
     choices: item.choices,
     price,
     listPrice: price,
+    note: item.note ?? null,
   });
 };
 
@@ -80,7 +85,10 @@ export function withQuantity(
     : { ...line, quantity, price: String(price), listPrice: String(price) };
 }
 
-/** Adding the same product with the same choices adds one more of it. */
+/**
+ * Adding the same product with the same choices adds one more of it, but never
+ * to a line with a note: that one is special.
+ */
 export function addProduct(
   lines: OrderLine[],
   product: Product,
@@ -89,7 +97,9 @@ export function addProduct(
   const same = JSON.stringify(choices);
   const existing = lines.find(
     (line) =>
-      line.productId === product.id && JSON.stringify(line.choices) === same,
+      line.productId === product.id &&
+      JSON.stringify(line.choices) === same &&
+      !line.note?.trim(),
   );
   if (existing) {
     const quantity = String((amount(existing.quantity) ?? 0) + 1);
@@ -123,6 +133,8 @@ export function orderProblem(form: {
   name: string;
   phone: string;
   address: string;
+  /** The day it is needed; null for as soon as possible. */
+  neededDay: string | null;
   /** Money received already, as typed. */
   paid: string;
 }): string | null {
@@ -137,6 +149,7 @@ export function orderProblem(form: {
   if (delivery && !form.address.trim()) {
     return "Enter the delivery address.";
   }
+  if (form.neededDay === "") return "Choose the day it is needed.";
   if (form.lines.length === 0) return "Add at least one item.";
   for (const line of form.lines) {
     if (!line.name.trim()) return "Every item needs a name.";
@@ -180,7 +193,13 @@ export function parsePin(
 export function orderSummary(
   order: Pick<
     ChatOrderInput,
-    "items" | "deliveryFeeBdt" | "fulfilment" | "tableName" | "address" | "note"
+    | "items"
+    | "deliveryFeeBdt"
+    | "fulfilment"
+    | "tableName"
+    | "address"
+    | "note"
+    | "neededAt"
   > & {
     orderNumber: string;
     totalBdt: number;
@@ -195,12 +214,12 @@ export function orderSummary(
   return [
     `Your order ${order.orderNumber}`,
     "",
-    ...order.items.map(
-      (item) =>
-        `${item.quantity} x ${item.sourceProductName}: ${formatBdt(
-          Math.round(item.quantity * item.unitPriceBdt * 100) / 100,
-        )}`,
-    ),
+    ...order.items.flatMap((item) => [
+      `${item.quantity} x ${item.sourceProductName}: ${formatBdt(
+        Math.round(item.quantity * item.unitPriceBdt * 100) / 100,
+      )}`,
+      ...(item.note ? [`   ${item.note}`] : []),
+    ]),
     ...(delivery && order.deliveryFeeBdt
       ? [`Delivery charge: ${formatBdt(order.deliveryFeeBdt)}`]
       : []),
@@ -216,6 +235,7 @@ export function orderSummary(
         ? `Table: ${order.tableName}`
         : "You will pick it up.",
     ...(delivery && order.phone ? [`Phone: ${order.phone}`] : []),
+    ...(order.neededAt ? [`Needed: ${neededText(order.neededAt)}`] : []),
     ...(order.note ? [`Note: ${order.note}`] : []),
     "",
     "Please check it and tell us if anything is wrong.",

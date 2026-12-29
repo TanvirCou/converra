@@ -21,6 +21,7 @@ import {
   usePendingInvitations,
   useResendInvitation,
 } from "@/hooks/useTeam";
+import { AccessBadge } from "./AccessBadge";
 import type { InvitationsListProps } from "./types";
 import { useTranslation } from "react-i18next";
 
@@ -32,9 +33,9 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
     pageSize: 20,
   });
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "moderator" | "member">(
-    "all",
-  );
+  const [roleFilter, setRoleFilter] = useState<
+    "all" | "admin" | "moderator" | "member"
+  >("all");
   const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
   const [pendingCancel, setPendingCancel] = useState<string | null>(null);
   const invitationsQuery = usePendingInvitations(companyId, {
@@ -73,33 +74,91 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
     }
   };
 
+  const actionMenu = (invitation: CompanyInvitation) => {
+    const isResending =
+      resendInvitation.isPending &&
+      resendInvitation.variables?.invitationId === invitation.id;
+    const isCancelling =
+      cancelInvitation.isPending && pendingCancel === invitation.id;
+    const items: EllipsisMenuItem[] = [
+      {
+        id: "resend",
+        label: isResending
+          ? t("team.resending", "Resending…")
+          : t("team.resendInvitationAction", "Resend invitation"),
+        icon: RefreshCw,
+        disabled: resendInvitation.isPending || cancelInvitation.isPending,
+        onClick: () => void handleResend(invitation.id),
+      },
+      {
+        id: "cancel",
+        label: isCancelling
+          ? t("team.cancelling", "Cancelling…")
+          : t("team.cancelInvitationAction", "Cancel invitation"),
+        icon: X,
+        destructive: true,
+        disabled: resendInvitation.isPending || cancelInvitation.isPending,
+        onClick: () => setPendingCancel(invitation.id),
+      },
+    ];
+
+    return (
+      <EllipsisMenu
+        items={items}
+        ariaLabel={t("team.actionsFor", {
+          defaultValue: "Actions for {{name}}",
+          name: invitation.email,
+        })}
+        open={menuOpenFor === invitation.id}
+        onOpenChange={(open) => setMenuOpenFor(open ? invitation.id : null)}
+      />
+    );
+  };
+
+  const invitee = (invitation: CompanyInvitation) => (
+    <div className="flex min-w-0 items-center gap-3">
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#dcefeb] text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
+        <Mail className="h-4 w-4" />
+      </div>
+      <div className="min-w-0">
+        <p className="truncate max-md:whitespace-normal max-md:wrap-anywhere font-semibold text-[#203631] dark:text-dark-text-primary">
+          {invitation.email}
+        </p>
+        <p className="truncate text-xs text-[#6f827e] dark:text-dark-text-secondary">
+          {t("team.sentOn", {
+            defaultValue: "Sent {{date}} · {{state}}",
+            date: dayjs(invitation.createdAt).format("MMM D, YYYY"),
+            state: invitation.deliveryState || "delivered",
+          })}
+        </p>
+      </div>
+    </div>
+  );
+
+  const expiry = (invitation: CompanyInvitation) => {
+    const expiresAt = dayjs(invitation.expiresAt);
+    const isExpiringSoon = expiresAt.valueOf() - nowMs() < 24 * 60 * 60 * 1000;
+    return (
+      <time
+        dateTime={invitation.expiresAt}
+        className={
+          isExpiringSoon
+            ? "inline-flex items-center gap-1.5 font-mono text-xs text-orange-600 dark:text-orange-400"
+            : "inline-flex items-center gap-1.5 font-mono text-xs text-[#637571] dark:text-dark-text-secondary"
+        }
+      >
+        <Clock className="h-3.5 w-3.5" />
+        {expiresAt.format("MMM D, YYYY")}
+      </time>
+    );
+  };
+
   const columns: ColumnDef<CompanyInvitation>[] = [
     {
       id: "invitee",
       header: t("team.invitee", "Invitee"),
       size: 320,
-      cell: ({ row }) => {
-        const invitation = row.original;
-        return (
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#dcefeb] text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
-              <Mail className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate font-semibold text-[#203631] dark:text-dark-text-primary">
-                {invitation.email}
-              </p>
-              <p className="truncate text-xs text-[#6f827e] dark:text-dark-text-secondary">
-                {t("team.sentOn", {
-                  defaultValue: "Sent {{date}} · {{state}}",
-                  date: dayjs(invitation.createdAt).format("MMM D, YYYY"),
-                  state: invitation.deliveryState || "delivered",
-                })}
-              </p>
-            </div>
-          </div>
-        );
-      },
+      cell: ({ row }) => invitee(row.original),
     },
     {
       accessorKey: "role",
@@ -115,22 +174,7 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
       id: "access",
       header: t("team.access", "Access"),
       size: 150,
-      cell: ({ row }) => {
-        const hasCustomAccess = Boolean(
-          row.original.permissions &&
-            Object.keys(row.original.permissions).length,
-        );
-        return (
-          <Badge
-            variant={hasCustomAccess ? "default" : "secondary"}
-            className="text-[10px]"
-          >
-            {hasCustomAccess
-              ? t("team.customAccess", "Custom access")
-              : t("team.roleDefaults", "Role defaults")}
-          </Badge>
-        );
-      },
+      cell: ({ row }) => <AccessBadge permissions={row.original.permissions} />,
     },
     {
       id: "invitedBy",
@@ -155,70 +199,13 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
       accessorKey: "expiresAt",
       header: t("team.expires", "Expires"),
       size: 170,
-      cell: ({ row }) => {
-        const expiresAt = dayjs(row.original.expiresAt);
-        const isExpiringSoon =
-          expiresAt.valueOf() - nowMs() < 24 * 60 * 60 * 1000;
-        return (
-          <time
-            dateTime={row.original.expiresAt}
-            className={
-              isExpiringSoon
-                ? "inline-flex items-center gap-1.5 font-mono text-xs text-orange-600 dark:text-orange-400"
-                : "inline-flex items-center gap-1.5 font-mono text-xs text-[#637571] dark:text-dark-text-secondary"
-            }
-          >
-            <Clock className="h-3.5 w-3.5" />
-            {expiresAt.format("MMM D, YYYY")}
-          </time>
-        );
-      },
+      cell: ({ row }) => expiry(row.original),
     },
     {
       id: "actions",
       header: "",
       size: 56,
-      cell: ({ row }) => {
-        const invitation = row.original;
-        const isResending =
-          resendInvitation.isPending &&
-          resendInvitation.variables?.invitationId === invitation.id;
-        const isCancelling =
-          cancelInvitation.isPending && pendingCancel === invitation.id;
-        const items: EllipsisMenuItem[] = [
-          {
-            id: "resend",
-            label: isResending
-              ? t("team.resending", "Resending…")
-              : t("team.resendInvitationAction", "Resend invitation"),
-            icon: RefreshCw,
-            disabled: resendInvitation.isPending || cancelInvitation.isPending,
-            onClick: () => void handleResend(invitation.id),
-          },
-          {
-            id: "cancel",
-            label: isCancelling
-              ? t("team.cancelling", "Cancelling…")
-              : t("team.cancelInvitationAction", "Cancel invitation"),
-            icon: X,
-            destructive: true,
-            disabled: resendInvitation.isPending || cancelInvitation.isPending,
-            onClick: () => setPendingCancel(invitation.id),
-          },
-        ];
-
-        return (
-          <EllipsisMenu
-            items={items}
-            ariaLabel={t("team.actionsFor", {
-              defaultValue: "Actions for {{name}}",
-              name: invitation.email,
-            })}
-            open={menuOpenFor === invitation.id}
-            onOpenChange={(open) => setMenuOpenFor(open ? invitation.id : null)}
-          />
-        );
-      },
+      cell: ({ row }) => actionMenu(row.original),
     },
   ];
 
@@ -261,7 +248,9 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
             <Select
               value={roleFilter}
               onValueChange={(value) => {
-                setRoleFilter(value as "all" | "admin" | "moderator" | "member");
+                setRoleFilter(
+                  value as "all" | "admin" | "moderator" | "member",
+                );
               }}
             >
               <SelectTrigger
@@ -294,6 +283,30 @@ export function InvitationsList({ companyId }: InvitationsListProps) {
         isFetching={invitationsQuery.isFetching}
         error={invitationsQuery.error}
         getRowId={(invitation) => invitation.id}
+        renderCard={(invitation) => (
+          <div className="p-4 text-sm">
+            <div className="flex items-start justify-between gap-2">
+              {invitee(invitation)}
+              {actionMenu(invitation)}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#eaf4f2] pt-3 dark:border-dark-border">
+              <Badge variant="secondary">
+                {t(`team.roles.${invitation.role}`)}
+              </Badge>
+              <AccessBadge permissions={invitation.permissions} />
+              <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-[#637571] dark:text-dark-text-secondary">
+                {t("team.expires", "Expires")}
+                {expiry(invitation)}
+              </span>
+            </div>
+            <p className="mt-2 break-words text-xs text-[#637571] dark:text-dark-text-secondary">
+              {t("team.invitedBy", "Invited by")}{" "}
+              {invitation.inviterName ||
+                invitation.inviterEmail ||
+                t("team.teamMember", "Team member")}
+            </p>
+          </div>
+        )}
         tableLabel={t("team.pendingInvitations", "Pending invitations")}
         emptyTitle={
           search || roleFilter !== "all"

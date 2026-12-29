@@ -1,3 +1,4 @@
+import { useCustomerWords } from "@/sales/business-type";
 import { useState } from "react";
 import {
   TrendingUp,
@@ -64,6 +65,7 @@ export default function DashboardCharts({
   isAdmin = false,
   userRole = "USER",
 }: DashboardChartsProps) {
+  const say = useCustomerWords();
   // Line chart metric: Admin can toggle, Non-admin is strictly locked to "orders"
   const [trendMetric, setTrendMetric] = useState<"revenue" | "orders">(
     isAdmin ? "revenue" : "orders"
@@ -444,7 +446,7 @@ export default function DashboardCharts({
           <div className="group rounded-2xl border border-brand-200/70 dark:border-slate-800 brand-surface p-5 shadow-sm hover:shadow-md transition-all hover:border-brand-500/30">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Registered Clients
+                {say("Registered Clients")}
               </span>
               <div className="w-10 h-10 rounded-xl bg-brand-50 dark:bg-brand-500/10 text-brand-700 dark:text-brand-400 border border-brand-200/60 dark:border-brand-500/20 flex items-center justify-center transition-transform group-hover:scale-105">
                 <Building2 className="w-5 h-5" />
@@ -562,8 +564,8 @@ export default function DashboardCharts({
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {isAdmin && effectiveTrendMetric === "revenue"
-                ? "Monthly completed orders sales trajectory across registered businesses (Last 12 Months)"
-                : "Monthly order count progression across registered businesses (Last 12 Months)"}
+                ? say("Monthly completed orders sales trajectory across registered businesses (Last 12 Months)")
+                : say("Monthly order count progression across registered businesses (Last 12 Months)")}
             </p>
           </div>
 

@@ -1,17 +1,7 @@
 import {
-  MapBusiness,
-  RestaurantProspect,
-  calculateGeoapifyRoute,
-  fetchLiveRestaurantProspects,
-} from "@/sales/api";
-import { restoreBusiness } from "@/sales/api";
-import {
   extractDistrictFromText,
   getDistrictCoordinates,
 } from "@converra/shared";
-import Script from "@/sales/compat/script";
-import { useRouter } from "@/sales/compat/navigation";
-import { createRouteLine, getRouteLines } from "@/sales/lib/route-line";
 import {
   useCallback,
   useEffect,
@@ -20,21 +10,33 @@ import {
   useState,
   useTransition,
 } from "react";
+import {
+  calculateGeoapifyRoute,
+  fetchLiveRestaurantProspects,
+  MapBusiness,
+  RestaurantProspect,
+  restoreBusiness,
+} from "@/sales/api";
+import { useCustomerWords } from "@/sales/business-type";
+import { useRouter } from "@/sales/compat/navigation";
+import Script from "@/sales/compat/script";
 import { useToast } from "@/sales/compat/toast";
+import type { Say } from "@/sales/customer-words";
+import { createRouteLine, getRouteLines } from "@/sales/lib/route-line";
+import { leftView, useLiveRoute } from "@/sales/lib/use-live-route";
 import AddBusinessFromMapModal, {
   MapPointPreset,
 } from "./AddBusinessFromMapModal";
-import RestoreBusinessFromMapModal from "./RestoreBusinessFromMapModal";
 import BusinessMapFilters, {
   clientOrdersLabel,
   MapFiltersState,
   UnifiedMapPoint,
 } from "./BusinessMapFilters";
-import { buildMapPopup } from "./map-popup";
-import { leftView, useLiveRoute } from "@/sales/lib/use-live-route";
-import { RouteCard } from "./RouteCard";
 import { MapNotice } from "./MapNotice";
+import { buildMapPopup } from "./map-popup";
 import { mapTopInset, panToFit, routePadding } from "./map-view";
+import RestoreBusinessFromMapModal from "./RestoreBusinessFromMapModal";
+import { RouteCard } from "./RouteCard";
 
 declare global {
   interface Window {
@@ -56,8 +58,8 @@ interface GoogleMapProps {
   canEditBusiness?: boolean;
 }
 
-function clientMarkerTitle(pt: UnifiedMapPoint) {
-  return `${pt.name} (${clientOrdersLabel(pt)})`;
+function clientMarkerTitle(pt: UnifiedMapPoint, say: Say) {
+  return `${pt.name} (${clientOrdersLabel(pt, say)})`;
 }
 
 export { type UnifiedMapPoint } from "./BusinessMapFilters";
@@ -74,6 +76,7 @@ export default function GoogleMapClient({
   canAddBusiness = true,
   canEditBusiness = true,
 }: GoogleMapProps) {
+  const say = useCustomerWords();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapCanvasRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
@@ -932,7 +935,7 @@ export default function GoogleMapClient({
           entry.point.isArchived = false;
           entry.point.isClient = true;
           entry.marker.setIcon(getMarkerIcon("green", entry.point.category));
-          entry.marker.setTitle(clientMarkerTitle(entry.point));
+          entry.marker.setTitle(clientMarkerTitle(entry.point, say));
           if (currentOpenPointIdRef.current === target.id)
             openPointInfoWindow(entry.point, entry.marker);
         }
@@ -1159,6 +1162,7 @@ export default function GoogleMapClient({
         }
       };
       const content = buildMapPopup(pt, {
+        say,
         canAddBusiness,
         canEditBusiness,
         onView: () => {
@@ -1236,7 +1240,7 @@ export default function GoogleMapClient({
       activeInfoWindowRef.current = infoWindow;
       currentOpenPointIdRef.current = pt.id;
     },
-    [handleCalculateRoute, canAddBusiness, canEditBusiness, router], // eslint-disable-line react-hooks/exhaustive-deps
+    [handleCalculateRoute, canAddBusiness, canEditBusiness, router, say], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // Render / sync green DB client markers (reconciled differentially to preserve open popups)
@@ -1274,7 +1278,7 @@ export default function GoogleMapClient({
         const marker = new window.google.maps.Marker({
           position: { lat: pt.latitude, lng: pt.longitude },
           map,
-          title: clientMarkerTitle(pt),
+          title: clientMarkerTitle(pt, say),
           icon: iconConfig,
           zIndex: 100, // Client markers always stay on top of prospect pins
         });
@@ -1297,14 +1301,14 @@ export default function GoogleMapClient({
         existing.marker.setIcon(
           getMarkerIcon(pt.markerColor, pt.category, pt.openOrderCount),
         );
-        existing.marker.setTitle(clientMarkerTitle(pt));
+        existing.marker.setTitle(clientMarkerTitle(pt, say));
         existing.point = pt;
         if (!existing.marker.getMap()) {
           existing.marker.setMap(map);
         }
       }
     });
-  }, [mapLoaded, clientPoints, getMarkerIcon, openPointInfoWindow]);
+  }, [mapLoaded, clientPoints, getMarkerIcon, openPointInfoWindow, say]);
 
   // Render / sync red live prospect and gray archived markers
   useEffect(() => {
@@ -1526,7 +1530,7 @@ export default function GoogleMapClient({
           map,
           title:
             pt.markerColor === "green" || pt.markerColor === "yellow"
-              ? clientMarkerTitle(pt)
+              ? clientMarkerTitle(pt, say)
               : pt.markerColor === "gray"
                 ? `${pt.name} (📁 Archived - ${pt.orderCount} Past Orders)`
                 : `${pt.name} (🔴 0 Orders - Lead)`,
@@ -1590,7 +1594,7 @@ export default function GoogleMapClient({
         },
       });
     },
-    [getMarkerIcon, openPointInfoWindow, flyToGoogleMap],
+    [getMarkerIcon, openPointInfoWindow, flyToGoogleMap, say],
   );
 
   // Filter change handler — intercepts district changes to pan Google Map to district center
@@ -1822,7 +1826,7 @@ export default function GoogleMapClient({
           onClose={() => setAddFromMapPreset(null)}
           onSuccess={(name, newId, phone) => {
             setConversionSuccess(
-              `✅ "${name}" has been converted to client successfully!`,
+              `✅ "${name}" has been converted to ${say("client")} successfully!`,
             );
             // Remove from prospect leads
             setProspects((prev) =>

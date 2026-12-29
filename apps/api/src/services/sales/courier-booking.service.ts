@@ -1,4 +1,8 @@
-import type { CourierBookingInput, OrderCourier } from "@converra/shared";
+import {
+  type CourierBookingInput,
+  deliveryNote,
+  type OrderCourier,
+} from "@converra/shared";
 import type { Transaction } from "kysely";
 import { createLogger, formatError } from "../../lib/logger.js";
 import {
@@ -199,7 +203,7 @@ async function claim(
     .where("id", "=", orderId)
     .execute();
 
-  const note = text(input.note ?? order.note);
+  const note = text(input.note ?? deliveryNote(order));
   const contents = items
     .map(
       (item) =>

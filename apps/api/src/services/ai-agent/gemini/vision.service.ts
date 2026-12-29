@@ -14,6 +14,7 @@ import {
   resolveMediaKeyForCompany,
 } from "../../../lib/storage.js";
 import { getTenantConnection } from "../../tenant.service.js";
+import type { CustomerPicture } from "../tools/picture-match.js";
 import type { GeminiClient } from "./gemini.client.js";
 import {
   buildSystemPrompt,
@@ -58,6 +59,8 @@ export interface ReceiptExtractionDetails {
 }
 
 export interface ProductVisualFeatures {
+  /** What a shop here may call it, in English, Banglish and Bangla. */
+  names?: string[];
   ocrText: string;
   detectedCodes: string[];
   detectedPrices: number[];
@@ -409,6 +412,7 @@ Input images are either:
    - OCR text: Extract ALL text, product codes, SKUs, model codes, prices, discounts, tags, and banner captions.
    - Detected codes: list of SKU/model numbers (e.g. "VDJ-09", "KRT-202", "P-88").
    - Detected prices: numerical amounts visible in the image.
+   - Names: what a shop here would call it, in English, in Banglish and in Bangla letters, e.g. ["panjabi", "kurta", "পাঞ্জাবি"].
    - Category: e.g. "Outerwear / Denim Jacket", "Women / Kurti", "Men / Panjabi", "Footwear / Sneakers".
    - Primary color and secondary colors.
    - Style: e.g. "Casual", "Traditional", "Festive", "Western".
@@ -431,6 +435,7 @@ Output MUST be a single valid JSON object adhering to this schema:
     "timestamp": string | null
   } | null,
   "productFeatures": {
+    "names": string[],
     "ocrText": string,
     "detectedCodes": string[],
     "detectedPrices": number[],
@@ -667,6 +672,9 @@ export function parseVisionModelResponse(
 
     if (parsed.productFeatures) {
       productFeatures = {
+        names: Array.isArray(parsed.productFeatures.names)
+          ? parsed.productFeatures.names.map(String).slice(0, 10)
+          : [],
         ocrText: String(parsed.productFeatures.ocrText || ""),
         detectedCodes: Array.isArray(parsed.productFeatures.detectedCodes)
           ? parsed.productFeatures.detectedCodes.map((c: unknown) =>
@@ -1353,6 +1361,11 @@ export interface ProcessImageOptions {
   tenantDb?: any;
   geminiClient?: GeminiClient | null;
   personaContext?: MerchantPromptContext;
+  /**
+   * Answers from the workspace's own product list. Null when it has none the
+   * AI may use, and then only the WhatsApp catalog is searched.
+   */
+  answerFromProducts?: (picture: CustomerPicture) => Promise<string | null>;
 }
 
 export class VisionService {
@@ -1561,6 +1574,30 @@ export class VisionService {
       extraction.productFeatures,
       { tenantDb },
     );
+
+    const fromProducts = await options
+      .answerFromProducts?.({
+        image: inlineData,
+        features: extraction.productFeatures,
+        catalogMatch: searchResult.bestMatch,
+      })
+      .catch((err) => {
+        logger.warn(
+          { err: formatError(err), companyId },
+          "Could not answer a picture from the product list",
+        );
+        return null;
+      });
+    if (fromProducts) {
+      return {
+        success: true,
+        extraction,
+        bestMatch: searchResult.bestMatch,
+        candidateProducts: searchResult.matches,
+        isCatalogMatch: searchResult.isCatalogMatch,
+        replyText: fromProducts,
+      };
+    }
 
     // 3. Stage 3: Grounded Turn Generation
     const turnContext: GroundedTurnContext = {

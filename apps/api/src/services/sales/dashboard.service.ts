@@ -6,7 +6,7 @@ import type {
 import { sql } from "kysely";
 import { DHAKA, type SalesContext } from "./context.js";
 import { getOrderDrafts } from "./order-drafts.service.js";
-import { getPaymentsOverview } from "./payments.service.js";
+import { getCustomerDues } from "./payments.service.js";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const share = (part: number, whole: number) =>
@@ -200,7 +200,7 @@ export async function getDashboardKPIs(
 /** Dues and AI orders come from their own pages' reads, so they always agree. */
 export async function getSalesToday(ctx: SalesContext): Promise<SalesToday> {
   const { can_view_revenue, can_add_orders } = ctx.permissions ?? {};
-  const [orders, payments, drafts] = await Promise.all([
+  const [orders, dues, drafts] = await Promise.all([
     ctx.db
       .selectFrom("salesOrders")
       .select([
@@ -211,13 +211,13 @@ export async function getSalesToday(ctx: SalesContext): Promise<SalesToday> {
         ), 0)`.as("soldToday"),
       ])
       .executeTakeFirstOrThrow(),
-    can_view_revenue ? getPaymentsOverview(ctx, "today") : null,
+    can_view_revenue ? getCustomerDues(ctx) : null,
     can_add_orders ? getOrderDrafts(ctx) : null,
   ]);
   return {
     soldTodayBdt: can_view_revenue ? Number(orders.soldToday) : null,
     openOrders: Number(orders.open),
-    dueBdt: payments?.totalDueBdt ?? null,
+    dueBdt: dues?.totalDueBdt ?? null,
     aiOrders: drafts?.open.length ?? null,
   };
 }

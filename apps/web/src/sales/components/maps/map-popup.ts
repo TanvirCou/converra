@@ -1,8 +1,10 @@
-import { splitPhones } from "@/sales/components/ui/PhoneLink";
 import { salesPath } from "@/sales/compat/paths";
+import { splitPhones } from "@/sales/components/ui/PhoneLink";
+import type { Say } from "@/sales/customer-words";
 import { clientOrdersLabel, type UnifiedMapPoint } from "./BusinessMapFilters";
 
 interface MapPopupActions {
+  say: Say;
   canAddBusiness: boolean;
   canEditBusiness: boolean;
   onView: () => void;
@@ -22,21 +24,25 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function statusBadge(pt: UnifiedMapPoint) {
+function statusBadge(pt: UnifiedMapPoint, say: Say) {
   const orders = `${pt.orderCount} Order${pt.orderCount === 1 ? "" : "s"}`;
   if (pt.markerColor === "yellow") {
-    return el("div", "map-popup-badge-yellow", clientOrdersLabel(pt));
+    return el("div", "map-popup-badge-yellow", clientOrdersLabel(pt, say));
   }
   if (pt.markerColor === "green") {
-    return el("div", "map-popup-badge", clientOrdersLabel(pt));
+    return el("div", "map-popup-badge", clientOrdersLabel(pt, say));
   }
   if (pt.markerColor === "gray" || pt.isArchived) {
-    return el("div", "map-popup-badge-gray", `📁 Archived Client (${orders})`);
+    return el(
+      "div",
+      "map-popup-badge-gray",
+      `📁 ${say("Archived Client")} (${orders})`,
+    );
   }
   return el(
     "div",
     "map-popup-badge-red",
-    pt.isClient ? "🔴 Client (0 Orders)" : "🔴 New Prospect (0 Orders)",
+    pt.isClient ? say("🔴 Client (0 Orders)") : "🔴 New Prospect (0 Orders)",
   );
 }
 
@@ -121,7 +127,7 @@ export function buildMapPopup(
     buttons.append(
       actionButton(
         "map-popup-btn-green",
-        "➕ Convert to Client",
+        actions.say("➕ Convert to Client"),
         actions.onConvert,
       ),
     );
@@ -142,7 +148,7 @@ export function buildMapPopup(
       "map-popup-sub",
       [pt.category, pt.address].filter(Boolean).join(" • "),
     ),
-    statusBadge(pt),
+    statusBadge(pt, actions.say),
     info,
     buttons,
   );

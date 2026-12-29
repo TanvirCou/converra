@@ -1,30 +1,30 @@
-import {
-  invoiceLabel,
-  PAYMENT_METHODS,
-  type SalesSettings,
-} from "@converra/shared";
-import { Loader2, Printer } from "lucide-react";
-import { type ComponentProps, useEffect, useState } from "react";
+import { invoiceLabel, type SalesSettings } from "@converra/shared";
+import { Loader2, MessageCircle, Printer } from "lucide-react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/contexts/workspace-context";
-import { formatBdt, formatDay } from "@/lib/api/billing";
+import { workspacePath } from "@/lib/workspace-routes";
+import { useComposerInsert } from "@/stores/composer-insert";
 import { issueInvoice } from "../api";
 import { useRouter } from "../compat/navigation";
 import { salesPath } from "../compat/paths";
 import { toSalesPermissions } from "../compat/permissions";
-import type OrderDetailClient from "../components/orders/OrderDetailClient";
+import {
+  type InvoiceContent,
+  type InvoiceOrder,
+  invoiceContent,
+} from "../invoice-content";
 import { useSales, WhenLoaded } from "./SalesLayout";
-
-type Order = ComponentProps<typeof OrderDetailClient>["order"];
 
 export function InvoicePage() {
   const { id = "" } = useParams();
   const { activeWorkspace, can } = useWorkspace();
-  const order = useSales<Order>("getOrder", [id]);
+  const order = useSales<InvoiceOrder>("getOrder", [id]);
   const settings = useSales<SalesSettings>("getSalesSettings");
+  const logo = useSales<{ dataUrl: string | null }>("getInvoiceLogo");
   return (
     <WhenLoaded queries={{ order, settings }}>
       {(data) => (
@@ -45,6 +45,7 @@ export function InvoicePage() {
                     </Link>
                   </Button>
                 )}
+                <SendInChat orderId={id} />
                 <Button onClick={() => window.print()}>
                   <Printer /> Print or save as PDF
                 </Button>
@@ -52,16 +53,22 @@ export function InvoicePage() {
             )}
           </div>
           {data.order.invoiceNumber === null ? (
-            <NoInvoice orderId={id} canCreate={toSalesPermissions(can).canInvoice} />
+            <NoInvoice
+              orderId={id}
+              canCreate={toSalesPermissions(can).canInvoice}
+            />
           ) : (
             <Printable
               title={invoiceLabel(data.order.invoiceNumber)}
               sheet={
                 <Sheet
-                  order={data.order}
-                  number={data.order.invoiceNumber}
-                  settings={data.settings}
-                  workspaceName={activeWorkspace?.name ?? ""}
+                  content={invoiceContent(
+                    data.order,
+                    data.order.invoiceNumber,
+                    data.settings,
+                    activeWorkspace?.name ?? "",
+                  )}
+                  logo={logo.data?.dataUrl ?? null}
                 />
               }
             />
@@ -69,6 +76,38 @@ export function InvoicePage() {
         </div>
       )}
     </WhenLoaded>
+  );
+}
+
+/** How long the chat may take to open before the invoice stops waiting. */
+const CHAT_OPENS_MS = 8000;
+
+/** Opens the customer's chat with the invoice ready to look over. */
+function SendInChat({ orderId }: { orderId: string }) {
+  const { activeWorkspace } = useWorkspace();
+  const navigate = useNavigate();
+  const insertInvoice = useComposerInsert((state) => state.insertInvoice);
+  const { data } = useSales<{ contactId: string | null }>("getOrderChat", [
+    orderId,
+  ]);
+  const contactId = data?.contactId;
+  if (!contactId || !activeWorkspace) return null;
+  const send = () => {
+    insertInvoice(contactId, orderId);
+    const { pending } = useComposerInsert.getState();
+    // Another member's chat shows no message box to take it.
+    setTimeout(() => {
+      const state = useComposerInsert.getState();
+      if (state.pending !== pending) return;
+      state.clear();
+      toast.info("Take over this chat to send the invoice, then try again.");
+    }, CHAT_OPENS_MS);
+    navigate(workspacePath(activeWorkspace.id, "chat", contactId));
+  };
+  return (
+    <Button variant="outline" onClick={send}>
+      <MessageCircle /> Send in chat
+    </Button>
   );
 }
 
@@ -140,53 +179,46 @@ const right = "py-2 pl-3 text-right tabular-nums whitespace-nowrap";
 
 /** Always dark on white, like the paper it becomes. */
 function Sheet({
-  order,
-  number,
-  settings: { invoice, bkashNumber },
-  workspaceName,
+  content,
+  logo,
 }: {
-  order: Order;
-  number: number;
-  settings: SalesSettings;
-  workspaceName: string;
+  content: InvoiceContent;
+  logo: string | null;
 }) {
-  const { balance } = order;
-  const address =
-    order.deliveryAddress || order.business.address || order.business.area;
-  const phone = order.deliveryPhone || order.business.phoneRaw;
-  const payments = order.payments.filter((payment) => !payment.voided);
-  const stopped = order.status === "CANCELLED" || order.status === "RETURNED";
   return (
     <article className="space-y-8 text-sm text-black">
       <header className="flex flex-wrap items-start justify-between gap-6">
-        <div className="max-w-sm">
-          <p className="text-xl font-bold">{invoice.name || workspaceName}</p>
-          {invoice.address && (
-            <p className="whitespace-pre-line">{invoice.address}</p>
+        <div className="flex max-w-sm items-start gap-4">
+          {logo && (
+            <img
+              src={logo}
+              alt=""
+              className="size-16 shrink-0 object-contain"
+            />
           )}
-          {invoice.phone && <p>{invoice.phone}</p>}
+          <div className="min-w-0">
+            <p className="text-xl font-bold">{content.shopName}</p>
+            {content.shopLines.map((line) => (
+              <p key={line} className="whitespace-pre-line">
+                {line}
+              </p>
+            ))}
+          </div>
         </div>
         <div className="sm:text-right">
-          <h1 className="text-xl font-bold">Invoice {invoiceLabel(number)}</h1>
-          {order.invoicedAt && <p>Date: {formatDay(order.invoicedAt)}</p>}
-          <p>Order: {order.externalOrderId ?? order.id.slice(0, 8)}</p>
-          {stopped && (
-            <p className="font-bold">
-              {order.status === "CANCELLED" ? "Cancelled" : "Returned"}
-            </p>
-          )}
+          <h1 className="text-xl font-bold">{content.title}</h1>
+          {content.facts.map((fact) => (
+            <p key={fact}>{fact}</p>
+          ))}
+          {content.stopped && <p className="font-bold">{content.stopped}</p>}
         </div>
       </header>
 
       <section>
         <h2 className="font-semibold">Bill to</h2>
-        <p>{order.business.name}</p>
-        {order.tableName ? (
-          <p>Table {order.tableName}</p>
-        ) : (
-          address && <p>{address}</p>
-        )}
-        {phone && <p>{phone}</p>}
+        {content.billTo.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
       </section>
 
       <table className="w-full border-collapse">
@@ -199,86 +231,44 @@ function Sheet({
           </tr>
         </thead>
         <tbody>
-          {order.items.map((item) => (
+          {content.items.map((item) => (
             <tr
               key={item.id}
               className="break-inside-avoid border-b border-neutral-300 align-top"
             >
-              <td className="break-words py-2">
-                {item.sourceProductName || item.productName || "Item"}
-              </td>
+              <td className="break-words py-2">{item.name}</td>
               <td className={right}>{item.quantity}</td>
-              <td className={right}>{formatBdt(item.unitPriceBdt)}</td>
-              <td className={right}>{formatBdt(item.lineTotal)}</td>
+              <td className={right}>{item.price}</td>
+              <td className={right}>{item.amount}</td>
             </tr>
           ))}
-          {order.items.length === 0 && (
-            <tr className="border-b border-neutral-300">
-              <td className="py-2" colSpan={3}>
-                Goods as ordered
-              </td>
-              <td className={right}>{formatBdt(order.totalBdt ?? 0)}</td>
-            </tr>
-          )}
         </tbody>
       </table>
 
       <dl className="ml-auto w-full max-w-xs break-inside-avoid space-y-1">
-        {order.deliveryFeeBdt > 0 && (
-          <Line label="Delivery charge" value={order.deliveryFeeBdt} />
-        )}
-        <Line label="Total" value={order.totalBdt ?? 0} strong />
-        {payments.map((payment) => (
-          <Line
-            key={payment.id}
-            label={`${payment.kind === "refund" ? "Refund" : "Paid"}, ${PAYMENT_METHODS[payment.method]}${payment.reference ? ` ${payment.reference}` : ""}, ${formatDay(payment.createdAt)}`}
-            value={
-              payment.kind === "refund" ? payment.amountBdt : -payment.amountBdt
-            }
-          />
+        {content.totals.map(({ key, label, value, strong }) => (
+          <div
+            key={key}
+            className={`flex justify-between gap-4 ${strong ? "border-t border-black pt-1 text-base font-bold" : ""}`}
+          >
+            <dt className="min-w-0 break-words">{label}</dt>
+            <dd className="shrink-0 tabular-nums">{value}</dd>
+          </div>
         ))}
-        {balance.refundBdt > 0 ? (
-          <Line label="To refund" value={balance.refundBdt} strong />
-        ) : (
-          balance.state !== "none" && (
-            <Line label="Due" value={balance.dueBdt} strong />
-          )
-        )}
       </dl>
 
-      {(invoice.note || (balance.dueBdt > 0 && bkashNumber)) && (
+      {(content.note || content.bkash) && (
         <footer className="break-inside-avoid space-y-2 border-t border-neutral-300 pt-4">
-          {balance.dueBdt > 0 && bkashNumber && (
+          {content.bkash && (
             <p>
-              Pay by bKash: <strong>{bkashNumber}</strong>
+              Pay by bKash: <strong>{content.bkash}</strong>
             </p>
           )}
-          {invoice.note && (
-            <p className="whitespace-pre-line">{invoice.note}</p>
+          {content.note && (
+            <p className="whitespace-pre-line">{content.note}</p>
           )}
         </footer>
       )}
     </article>
-  );
-}
-
-function Line({
-  label,
-  value,
-  strong,
-}: {
-  label: string;
-  value: number;
-  strong?: boolean;
-}) {
-  return (
-    <div
-      className={`flex justify-between gap-4 ${strong ? "border-t border-black pt-1 text-base font-bold" : ""}`}
-    >
-      <dt className="min-w-0 break-words">{label}</dt>
-      <dd className="shrink-0 tabular-nums">
-        {value < 0 ? `−${formatBdt(-value)}` : formatBdt(value)}
-      </dd>
-    </div>
   );
 }

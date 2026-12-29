@@ -40,6 +40,8 @@ export interface ConnectionAiOverviewItem {
   phoneNumber: string | null;
   jid: string | null;
   status: string;
+  /** Off when the line follows the rules for all lines. */
+  hasOwnRules?: boolean;
   enabled: boolean;
   personaName: string;
   personaTone: "friendly" | "formal" | "enthusiastic";
@@ -209,6 +211,19 @@ export async function getContactAiStatus(contactId: string): Promise<{
     tags: string[];
     reason?: string;
   }>(`/ai-agent/contacts/${contactId}/status`);
+}
+
+/** Stands in for a connection id: the rules every line without its own follows. */
+export const ALL_LINES = "all";
+
+/** Puts one line, or every line, back on the rules for all lines. */
+export async function dropOwnAiRules(connectionId: string): Promise<void> {
+  await fetchWithAuth(
+    connectionId === ALL_LINES
+      ? "/ai-agent/connections/own-settings"
+      : `/ai-agent/connections/${connectionId}/settings`,
+    { method: "DELETE" },
+  );
 }
 
 /**

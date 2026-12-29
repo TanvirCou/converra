@@ -13,11 +13,13 @@ import {
 import { isMessengerPlaceholderName } from "../../channel-spine/providers/meta-messenger/normalize.js";
 import { env } from "../../lib/env.js";
 import { createLogger, formatError } from "../../lib/logger.js";
+import { buildOutboundMediaColumns } from "../../lib/message-formatters.js";
 import {
   buildCommandSubject,
   buildSendMessageCommand,
   publishTypingCommand,
 } from "../../lib/nats/index.js";
+import { uploadMedia } from "../../lib/storage.js";
 import { hasActiveFeature } from "../billing/entitlements.service.js";
 import { enqueueCommand } from "../command-outbox.service.js";
 import { broadcastToContactViewers } from "../message-broadcast.service.js";
@@ -55,7 +57,15 @@ import {
 import { VisionService, visionService } from "./gemini/vision.service.js";
 import { merchantKnowledgeService } from "./merchant-knowledge.service.js";
 import { executeAgentTool, GEMINI_AGENT_TOOLS } from "./tools/agent-tools.js";
-import { loadOrderTaking, type OrderTaking } from "./tools/order-taking.js";
+import {
+  customerLanguage,
+  loadOrderTaking,
+  type OrderTaking,
+  type PictureReply,
+  pictureFailed,
+  type ProductPicture,
+} from "./tools/order-taking.js";
+import type { CustomerPicture } from "./tools/picture-match.js";
 
 const logger = createLogger("ai-orchestrator");
 
@@ -583,6 +593,7 @@ export class AiOrchestratorService {
     geminiClient,
     tenantDb,
     onlyForOrders = false,
+    picture = null,
   }: {
     ctx: InboundAiMessageContext;
     content: string;
@@ -592,7 +603,9 @@ export class AiOrchestratorService {
     // biome-ignore lint/suspicious/noExplicitAny: optional DB override
     tenantDb: any;
     onlyForOrders?: boolean;
-  }): Promise<{ text: string; isOrderReply: boolean } | null> {
+    /** The picture this message came with. */
+    picture?: CustomerPicture | null;
+  }): Promise<AiAnswer | null> {
     const { companyId, contactId } = ctx;
     // Fetch recent conversation history (last 10 messages)
     let recentMessages: Array<{
@@ -636,12 +649,17 @@ export class AiOrchestratorService {
       });
     }
 
+    // A picture without words says nothing about the language.
+    const spoken =
+      picture && !content.trim() ? customerLanguage(chatHistory) : language;
+
     // Orders are taken from the workspace's own product list
     const orders = await this.getOrderTaking(
       companyId,
       contactId,
       chatHistory,
       promptContext,
+      picture,
     );
 
     if (onlyForOrders && !orders) return null;
@@ -652,6 +670,23 @@ export class AiOrchestratorService {
       ...(orders && { orders }),
     });
 
+    let messages = chatHistory;
+    if (picture) {
+      // Our own pictures go first, so the customer's is the one to answer.
+      const latest = chatHistory[chatHistory.length - 1];
+      messages = [
+        ...chatHistory.slice(0, -1).filter((message) => message.content),
+        ...(orders?.ownPictures ?? []),
+        {
+          ...latest,
+          media: {
+            mimeType: picture.image.mimeType,
+            base64Data: picture.image.data,
+          },
+        },
+      ];
+    }
+
     logger.info(
       { contactId, language, historyLength: chatHistory.length },
       "Invoking Gemini for conversational response",
@@ -659,7 +694,7 @@ export class AiOrchestratorService {
 
     // Generate response via Gemini Client (dual-model failover)
     const aiResult = await geminiClient.generateChatResponse({
-      messages: chatHistory,
+      messages,
       systemInstruction,
       temperature: 0.6,
       tools: this.ecommerceAdapter
@@ -671,9 +706,31 @@ export class AiOrchestratorService {
 
     // What the customer hears about an order is written by the server,
     // so the model cannot promise what nobody has approved.
-    for (const call of orders ? (aiResult.functionCalls ?? []) : []) {
+    const calls = orders ? (aiResult.functionCalls ?? []) : [];
+    let shown: PictureReply | null = null;
+    for (const call of calls) {
+      shown ??= (await orders?.findPictures(call)) ?? null;
+    }
+    for (const call of calls) {
       const answer = await orders?.handle(call);
-      if (answer) return { text: answer, isOrderReply: true };
+      if (answer) {
+        return {
+          text: [answer, shown?.note].filter(Boolean).join("\n"),
+          asWritten: true,
+          pictures: shown?.pictures ?? [],
+        };
+      }
+    }
+    if (shown) {
+      // Only the model's own words are cleaned; product names stay as they are.
+      const said = replyContent.trim()
+        ? sanitizeAiReply(replyContent, spoken, orders?.productNames)
+        : shown.intro;
+      return {
+        text: [said, shown.note].filter(Boolean).join("\n"),
+        asWritten: true,
+        pictures: shown.pictures,
+      };
     }
 
     // If Gemini generated function calls, execute them via agent tools dispatcher
@@ -709,7 +766,14 @@ export class AiOrchestratorService {
         }
       }
     }
-    return { text: replyContent, isOrderReply: false };
+    return {
+      text: orders
+        ? sanitizeAiReply(replyContent, spoken, orders.productNames)
+        : replyContent,
+      language: spoken,
+      asWritten: Boolean(orders),
+      pictures: [],
+    };
   }
 
   /** The AI still answers when the product list cannot be read. */
@@ -718,6 +782,7 @@ export class AiOrchestratorService {
     contactId: string,
     chatHistory: ChatMessage[],
     promptContext: MerchantPromptContext,
+    picture: CustomerPicture | null,
   ): Promise<OrderTaking | null> {
     if (this.ecommerceAdapter || this.mockDb) return null;
     try {
@@ -726,6 +791,7 @@ export class AiOrchestratorService {
         contactId,
         chatHistory,
         promptContext,
+        picture,
       );
     } catch (err) {
       logger.warn(
@@ -866,7 +932,8 @@ export class AiOrchestratorService {
       // 1.5 Evaluate Complaint Detection, Human Request & Domain Confusion
       const detectedLang = detectCustomerLanguage(content || "");
       let replyContent = "";
-      let isOrderReply = false;
+      let asWritten = false;
+      let pictures: ProductPicture[] = [];
       let replyLanguage: SupportedLanguage = detectedLang;
 
       const handoffEval = this.handoffService.evaluateHandoff(content || "", {
@@ -1096,13 +1163,17 @@ export class AiOrchestratorService {
               })
             : null;
           replyContent = answer?.text || audioResult.replyText;
-          isOrderReply = answer?.isOrderReply ?? false;
+          asWritten = answer?.asWritten ?? false;
+          pictures = answer?.pictures ?? [];
         } else if (isImageMessage && (mediaUrl || content)) {
           logger.info(
             { contactId, mediaUrl, messageType },
             "Processing inbound image attachment via Multimodal Vision Service",
           );
 
+          // `content` may be the picture itself when it has no address.
+          const caption = mediaUrl ? (content ?? "") : "";
+          let answer: AiAnswer | null = null;
           const visionResult = await this.visionService.processIncomingImage({
             companyId,
             imageSource: mediaUrl || content,
@@ -1111,6 +1182,19 @@ export class AiOrchestratorService {
             tenantDb,
             geminiClient,
             personaContext: promptContext,
+            answerFromProducts: async (picture) => {
+              answer = await this.converse({
+                ctx,
+                content: caption,
+                language: detectedLang,
+                promptContext,
+                geminiClient,
+                tenantDb,
+                onlyForOrders: true,
+                picture,
+              });
+              return answer?.text || null;
+            },
           });
 
           if (
@@ -1147,6 +1231,12 @@ export class AiOrchestratorService {
           }
 
           replyContent = visionResult.replyText;
+          const used = answer as AiAnswer | null;
+          if (used?.text) {
+            asWritten = used.asWritten;
+            pictures = used.pictures;
+            replyLanguage = used.language ?? replyLanguage;
+          }
         } else {
           // Conversational Branch
           // If ecommerce adapter is active and content contains items, seed them into the contact's order session
@@ -1220,13 +1310,14 @@ export class AiOrchestratorService {
               tenantDb,
             });
             replyContent = answer?.text ?? "";
-            isOrderReply = answer?.isOrderReply ?? false;
+            asWritten = answer?.asWritten ?? false;
+            pictures = answer?.pictures ?? [];
           }
         }
       }
 
       // Product names may be in either script, so an order is left as written.
-      if (replyContent && !isOrderReply) {
+      if (replyContent && !asWritten) {
         replyContent = sanitizeAiReply(replyContent, replyLanguage);
       }
 
@@ -1302,110 +1393,36 @@ export class AiOrchestratorService {
       }
 
       // 6. Deliver response via WhatsApp Linked Device or Channel Spine
-      const replyMessageId = crypto.randomUUID();
-      const waMessageId = `ai_${replyMessageId}`;
-      const createdAt = toDbDate();
-
+      const parts = await this.toParts(
+        companyId,
+        replyContent,
+        replyLanguage,
+        pictures,
+      );
       if (channelTarget) {
-        await this.deliverChannelReply(
-          channelTarget,
-          contactId,
-          ctx.messageId,
-          replyContent,
-          tenantDb,
-        );
+        // One at a time, because the outbox sends in the order of arrival.
+        for (const [index, part] of parts.entries()) {
+          await this.deliverChannelReply(
+            channelTarget,
+            contactId,
+            ctx.messageId,
+            part,
+            index,
+            tenantDb,
+          );
+        }
         return;
       }
-
       if (targetConnectionId && destinationJid) {
-        let activeSessionId: string;
-        try {
-          activeSessionId = await getActiveSessionId(
-            tenantDb,
-            targetConnectionId,
-          );
-        } catch (err) {
-          logger.warn(
-            { err: formatError(err), targetConnectionId, contactId },
-            "Cannot deliver AI reply: active WhatsApp session not found or connection disconnected",
-          );
-          return;
-        }
-
-        const connection = await tenantDb
-          .selectFrom("whatsapp_connections")
-          .select(["jid"])
-          .where("id", "=", targetConnectionId)
-          .executeTakeFirst();
-
-        const sendCommand = await buildSendMessageCommand(
+        await this.deliverWhatsAppReply({
           companyId,
-          activeSessionId,
-          destinationJid,
-          replyContent,
-          "text",
-          SYSTEM_AI_USER_ID,
-          waMessageId,
-        );
-
-        // biome-ignore lint/suspicious/noExplicitAny: Kysely transaction parameter
-        await tenantDb.transaction().execute(async (trx: any) => {
-          await trx
-            .insertInto("messages")
-            .values({
-              id: replyMessageId,
-              whatsapp_connection_id: targetConnectionId,
-              contact_id: contactId,
-              message_id: waMessageId,
-              from_me: true,
-              sender_jid: connection?.jid || null,
-              message_type: "text",
-              content: replyContent,
-              sent_by_user_id: SYSTEM_AI_USER_ID,
-              status: "pending",
-              timestamp: createdAt,
-              created_at: createdAt,
-            })
-            .execute();
-
-          await enqueueCommand(
-            trx,
-            buildCommandSubject(companyId, activeSessionId),
-            sendCommand,
-          );
+          connectionId: targetConnectionId,
+          jid: destinationJid,
+          contactId,
+          personaName: promptContext.personaName,
+          parts,
+          tenantDb,
         });
-
-        // 7. Broadcast realtime update to inbox UI
-        broadcastToContactViewers(companyId, contactId, "message:new", {
-          conversationId: contactId,
-          message: {
-            id: replyMessageId,
-            messageId: waMessageId,
-            contactId,
-            conversationId: contactId,
-            senderType: "user",
-            sentByUserId: SYSTEM_AI_USER_ID,
-            sentByUserName: `${promptContext.personaName} (AI)`,
-            messageType: "text",
-            content: replyContent,
-            status: "pending",
-            timestamp: createdAt.toISOString(),
-            createdAt: createdAt.toISOString(),
-            updatedAt: createdAt.toISOString(),
-          },
-        }).catch((err) => {
-          logger.warn(
-            { err: formatError(err) },
-            "Failed to fan out AI message:new event",
-          );
-        });
-
-        logger.info(
-          {
-            contactId,
-          },
-          "Autonomous AI reply delivered successfully",
-        );
       }
     } catch (error) {
       logger.error(
@@ -1432,6 +1449,151 @@ export class AiOrchestratorService {
   }
 
   /**
+   * The text first, then each picture as its own message. A message keeps its
+   * own copy, so changing a product later does not empty an old chat.
+   */
+  private async toParts(
+    companyId: string,
+    text: string,
+    language: SupportedLanguage,
+    pictures: ProductPicture[],
+  ): Promise<ReplyPart[]> {
+    const lines = [text];
+    const shown: ReplyPart[] = [];
+    for (const { name, caption, data, mimeType } of pictures) {
+      try {
+        const { reference, url } = await uploadMedia(
+          data,
+          mimeType,
+          companyId,
+          mimeType === "image/png" ? "product.png" : "product.jpg",
+        );
+        shown.push({ content: caption, picture: { reference, url } });
+      } catch (err) {
+        logger.warn(
+          { err: formatError(err), companyId },
+          "Could not store a product picture; the reply goes without it",
+        );
+        lines.push(pictureFailed(language, name));
+      }
+    }
+    return [{ content: lines.join("\n") }, ...shown];
+  }
+
+  private async deliverWhatsAppReply({
+    companyId,
+    connectionId,
+    jid,
+    contactId,
+    personaName,
+    parts,
+    tenantDb,
+  }: {
+    companyId: string;
+    connectionId: string;
+    jid: string;
+    contactId: string;
+    personaName: string;
+    parts: ReplyPart[];
+    // biome-ignore lint/suspicious/noExplicitAny: optional DB override
+    tenantDb: any;
+  }): Promise<void> {
+    let sessionId: string;
+    try {
+      sessionId = await getActiveSessionId(tenantDb, connectionId);
+    } catch (err) {
+      logger.warn(
+        { err: formatError(err), targetConnectionId: connectionId, contactId },
+        "Cannot deliver AI reply: active WhatsApp session not found or connection disconnected",
+      );
+      return;
+    }
+
+    const connection = await tenantDb
+      .selectFrom("whatsapp_connections")
+      .select(["jid"])
+      .where("id", "=", connectionId)
+      .executeTakeFirst();
+
+    // One at a time, because the outbox sends in the order of arrival.
+    for (const { content, picture } of parts) {
+      const id = crypto.randomUUID();
+      const waMessageId = `ai_${id}`;
+      const createdAt = toDbDate();
+      const messageType = picture ? "image" : "text";
+      const sendCommand = await buildSendMessageCommand(
+        companyId,
+        sessionId,
+        jid,
+        content,
+        messageType,
+        SYSTEM_AI_USER_ID,
+        waMessageId,
+        picture?.reference,
+      );
+
+      // biome-ignore lint/suspicious/noExplicitAny: Kysely transaction parameter
+      await tenantDb.transaction().execute(async (trx: any) => {
+        await trx
+          .insertInto("messages")
+          .values({
+            id,
+            whatsapp_connection_id: connectionId,
+            contact_id: contactId,
+            message_id: waMessageId,
+            from_me: true,
+            sender_jid: connection?.jid || null,
+            message_type: messageType,
+            content,
+            ...(picture && {
+              media_url: picture.reference,
+              ...buildOutboundMediaColumns(sendCommand),
+            }),
+            sent_by_user_id: SYSTEM_AI_USER_ID,
+            status: "pending",
+            timestamp: createdAt,
+            created_at: createdAt,
+          })
+          .execute();
+
+        await enqueueCommand(
+          trx,
+          buildCommandSubject(companyId, sessionId),
+          sendCommand,
+        );
+      });
+
+      // 7. Broadcast realtime update to inbox UI
+      broadcastToContactViewers(companyId, contactId, "message:new", {
+        conversationId: contactId,
+        message: {
+          id,
+          messageId: waMessageId,
+          contactId,
+          conversationId: contactId,
+          senderType: "user",
+          sentByUserId: SYSTEM_AI_USER_ID,
+          sentByUserName: `${personaName} (AI)`,
+          messageType,
+          content,
+          ...(picture && { metadata: { mediaUrl: picture.url } }),
+          status: "pending",
+          timestamp: createdAt.toISOString(),
+          createdAt: createdAt.toISOString(),
+          updatedAt: createdAt.toISOString(),
+        },
+      }).catch((err) => {
+        logger.warn(
+          { err: formatError(err) },
+          "Failed to fan out AI message:new event",
+        );
+      });
+    }
+
+    logger.info({ contactId }, "Autonomous AI reply delivered successfully");
+  }
+
+  /**
    * Queue the AI's reply on a Messenger or Telegram thread. The channel outbox
    * sends it, records the provider's message ID, and shows it in the inbox like
    * any other outbound message.
@@ -1440,7 +1602,8 @@ export class AiOrchestratorService {
     target: ChannelReplyTarget,
     contactId: string,
     inboundMessageId: string,
-    replyContent: string,
+    { content, picture }: ReplyPart,
+    index: number,
     // biome-ignore lint/suspicious/noExplicitAny: optional DB override
     tenantDb: any,
   ): Promise<void> {
@@ -1460,11 +1623,12 @@ export class AiOrchestratorService {
         contactId,
         conversationId: target.conversationId,
         channelAccountId: target.channelAccountId,
-        content: replyContent,
-        messageType: "text",
+        content,
+        messageType: picture ? "image" : "text",
+        mediaUrl: picture?.reference,
         caseId: inbound?.case_id ?? null,
         // One reply per customer message, even if this is retried.
-        idempotencyKey: `ai-reply:${inboundMessageId}`,
+        idempotencyKey: `ai-reply:${inboundMessageId}${index > 0 ? `:${index}` : ""}`,
       });
     });
     logger.info(
@@ -1483,6 +1647,21 @@ export class AiOrchestratorService {
 }
 
 export const aiOrchestratorService = new AiOrchestratorService();
+
+interface AiAnswer {
+  text: string;
+  /** What it is written in, when the message itself did not show that. */
+  language?: SupportedLanguage;
+  /** Holds product names, so it goes out exactly as it is. */
+  asWritten: boolean;
+  pictures: ProductPicture[];
+}
+
+/** One message of a reply. */
+interface ReplyPart {
+  content: string;
+  picture?: { reference: string; url: string };
+}
 
 interface ChannelReplyTarget {
   provider: "meta_cloud" | "telegram_bot";

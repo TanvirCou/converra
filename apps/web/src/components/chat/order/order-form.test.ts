@@ -21,6 +21,7 @@ const rice = {
   wholesaleMinQty: null,
   isAvailable: true,
   stockQty: null,
+  imageUrl: null,
 };
 
 describe("order form", () => {
@@ -28,6 +29,36 @@ describe("order form", () => {
     const lines = addProduct(addProduct([], rice), rice);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ quantity: "2", price: "550" });
+  });
+
+  it("adds nothing to a line that has a wish of its own", () => {
+    const special = { ...addProduct([], rice)[0], note: "Less salt" };
+    const lines = addProduct([special], rice);
+    expect(lines.map((line) => [line.quantity, line.note])).toEqual([
+      ["1", "Less salt"],
+      ["1", null],
+    ]);
+    // A note that was opened and left empty is none.
+    expect(addProduct([{ ...special, note: " " }], rice)).toHaveLength(1);
+  });
+
+  it("tells the customer when it comes, and each wish", () => {
+    const text = orderSummary({
+      orderNumber: "7",
+      items: [
+        {
+          sourceProductName: "Cake",
+          quantity: 1,
+          unitPriceBdt: 900,
+          note: "Happy Birthday Rafi",
+        },
+      ],
+      fulfilment: "pickup",
+      neededAt: "2027-01-01T17:00",
+      totalBdt: 900,
+    });
+    expect(text).toContain("1 x Cake: ৳900\n   Happy Birthday Rafi\n");
+    expect(text).toContain("Needed: Fri 1 Jan, 5:00 PM");
   });
 
   it("leaves an unknown price of an AI order to be filled in", () => {
@@ -46,6 +77,7 @@ describe("order form", () => {
       name: "Karim",
       phone: "",
       address: "",
+      neededDay: null,
       paid: "",
     };
     expect(orderProblem(form)).toBe("Enter a price for Rice.");
@@ -129,8 +161,11 @@ describe("order form", () => {
       name: "Karim",
       phone: "01711000001",
       address: "Mirpur",
+      neededDay: null,
     };
     expect(orderProblem(form)).toBeNull();
+    expect(orderProblem({ ...form, neededDay: "" })).toMatch(/day/);
+    expect(orderProblem({ ...form, neededDay: "2027-01-01" })).toBeNull();
     expect(orderProblem({ ...form, name: " " })).toMatch(/name/);
     expect(orderProblem({ ...form, phone: "" })).toMatch(/phone/);
     expect(orderProblem({ ...form, address: "" })).toMatch(/address/);

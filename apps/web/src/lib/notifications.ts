@@ -116,6 +116,14 @@ const SOUND_CONFIGS: Record<string, SoundConfig> = {
     gainStart: 0.35,
     gainEnd: 0,
   },
+  // Longer and louder than the rest: heard in a kitchen, not at a desk.
+  order: {
+    frequencies: [1046.5, 1318.5, 1046.5, 1318.5, 1568],
+    durations: [0.25, 0.35, 0.25, 0.35, 0.7],
+    type: "triangle",
+    gainStart: 0.8,
+    gainEnd: 0,
+  },
   pop: {
     frequencies: [600, 900],
     durations: [0.05, 0.08],
@@ -155,6 +163,13 @@ async function playSynthSound(soundType: string): Promise<void> {
 
     currentTime += config.durations[i] * 0.7; // Slight overlap for smoother sound
   }
+}
+
+/** For the kitchen or packing screen, which has its own switch. */
+export function playOrderBell(): void {
+  playSynthSound("order").catch((error) => {
+    console.warn("[Notifications] Failed to play sound:", error);
+  });
 }
 
 /**

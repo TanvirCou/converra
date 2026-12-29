@@ -6,6 +6,7 @@ import {
   EyeOff,
   HelpCircle,
   KeyRound,
+  Layers,
   Loader2,
   RefreshCw,
   Save,
@@ -29,6 +30,7 @@ import { BkashNumberCard } from "@/components/settings/BkashNumberCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -41,7 +43,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ALL_LINES,
   type ConnectionAiOverviewItem,
+  dropOwnAiRules,
   type GeminiModelOption,
   getAvailableGeminiModels,
   getConnectionAiOverview,
@@ -170,14 +174,24 @@ function parseTextToFaqs(
 const tabTriggerClass =
   "flex-1 justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold sm:flex-none sm:px-4 data-[state=active]:bg-white data-[state=active]:text-brand-700 dark:data-[state=active]:bg-dark-elevated dark:data-[state=active]:text-brand-400";
 
+const lineName = (line?: ConnectionAiOverviewItem) =>
+  line?.connectionName || line?.phoneNumber || "Unnamed Line";
+
 export function AiAgentSettings() {
   const [connections, setConnections] = useState<ConnectionAiOverviewItem[]>(
     [],
   );
   const [selectedConnectionId, setSelectedConnectionId] = useState<string>("");
-  const selectedChannel = connections.find(
+  const isAll = selectedConnectionId === ALL_LINES;
+  const selected = connections.find(
     (connection) => connection.connectionId === selectedConnectionId,
-  )?.channel;
+  );
+  const selectedChannel = selected?.channel;
+  const linesWithOwnRules = connections.filter((c) => c.hasOwnRules);
+  const [confirmingDrop, setConfirmingDrop] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  // Raised to load the form again after a line goes back to the shared rules.
+  const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -280,7 +294,7 @@ export function AiAgentSettings() {
         }
         if (connList && connList.length > 0) {
           setConnections(connList);
-          setSelectedConnectionId(connList[0].connectionId);
+          setSelectedConnectionId(ALL_LINES);
         }
       })
       .finally(() => {
@@ -324,12 +338,13 @@ export function AiAgentSettings() {
       })
       .catch((err) => {
         console.error("Failed to load line AI settings:", err);
+        if (isMounted) toast.error("Could not load these AI rules.");
       });
 
     return () => {
       isMounted = false;
     };
-  }, [selectedConnectionId]);
+  }, [selectedConnectionId, reload]);
 
   const handleFieldChange = () => {
     setIsDirty(true);
@@ -491,34 +506,48 @@ export function AiAgentSettings() {
       setConnections((prev) =>
         prev.map((c) =>
           c.connectionId === selectedConnectionId
-            ? {
-                ...c,
-                enabled,
-                personaName: personaName.trim() || "Maya",
-                personaTone,
-                storeName: storeName.trim(),
-                customInstructions: combinedInstructions,
-                insideDhakaFee: Number(insideDhakaFee) || 0,
-                subDhakaFee: Number(subDhakaFee) || 0,
-                outsideDhakaFee: Number(outsideDhakaFee) || 0,
-                outsideDhakaAdvanceRequired,
-                outsideDhakaAdvanceAmount:
-                  Number(outsideDhakaAdvanceAmount) || 0,
-                faqs: validFaqs,
-              }
+            ? { ...c, hasOwnRules: true }
             : c,
         ),
       );
 
       setIsDirty(false);
       toast.success(
-        `Line instructions & ${validFaqs.length} Q&A pairs saved successfully!`,
+        isAll
+          ? "Saved for all lines."
+          : `Saved. ${lineName(selected)} now has its own rules.`,
       );
     } catch (err) {
       console.error("Failed to save line settings:", err);
       toast.error("Failed to save line configuration. Please try again.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDropOwnRules = async () => {
+    setDropping(true);
+    try {
+      await dropOwnAiRules(selectedConnectionId);
+      setConnections((prev) =>
+        prev.map((c) =>
+          isAll || c.connectionId === selectedConnectionId
+            ? { ...c, hasOwnRules: false }
+            : c,
+        ),
+      );
+      setConfirmingDrop(false);
+      if (!isAll) setReload((n) => n + 1);
+      toast.success(
+        isAll
+          ? "Every line now follows the rules for all lines."
+          : `${lineName(selected)} now follows the rules for all lines.`,
+      );
+    } catch (err) {
+      console.error("Failed to drop a line's own rules:", err);
+      toast.error("Could not change the rules. Please try again.");
+    } finally {
+      setDropping(false);
     }
   };
 
@@ -859,19 +888,27 @@ export function AiAgentSettings() {
                           : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
                       )}
                     >
-                      {enabled ? "Line Active" : "Line Paused"}
+                      {isAll
+                        ? enabled
+                          ? "Active"
+                          : "Paused"
+                        : enabled
+                          ? "Line Active"
+                          : "Line Paused"}
                     </Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-[#637571] dark:text-dark-text-secondary">
                     Set the persona, tone, directives, guardrails and Q&A
-                    answers the AI follows when it replies on this{" "}
-                    {selectedChannel === "messenger"
-                      ? "Messenger Page"
-                      : selectedChannel === "instagram"
-                        ? "Instagram account"
-                        : selectedChannel === "telegram"
-                          ? "Telegram bot"
-                          : "WhatsApp line"}
+                    answers the AI follows when it replies on{" "}
+                    {isAll
+                      ? "all your lines"
+                      : selectedChannel === "messenger"
+                        ? "this Messenger Page"
+                        : selectedChannel === "instagram"
+                          ? "this Instagram account"
+                          : selectedChannel === "telegram"
+                            ? "this Telegram bot"
+                            : "this WhatsApp line"}
                     .
                   </p>
                 </div>
@@ -888,10 +925,19 @@ export function AiAgentSettings() {
                     setSelectedConnectionId(val);
                   }}
                 >
-                  <SelectTrigger className="w-[220px] text-xs">
+                  <SelectTrigger
+                    className="w-[240px] text-xs"
+                    aria-label="Line to set the AI rules for"
+                  >
                     <SelectValue placeholder="Select connection" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={ALL_LINES}>
+                      <div className="flex items-center gap-2">
+                        <Layers className="h-3.5 w-3.5 text-brand-700 dark:text-brand-300" />
+                        <span>All</span>
+                      </div>
+                    </SelectItem>
                     {connections.map((c) => (
                       <SelectItem key={c.connectionId} value={c.connectionId}>
                         <div className="flex items-center gap-2">
@@ -904,11 +950,12 @@ export function AiAgentSettings() {
                           ) : (
                             <WhatsAppMark className="h-3.5 w-3.5 text-brand-700 dark:text-brand-300" />
                           )}
-                          <span className="truncate">
-                            {c.connectionName ||
-                              c.phoneNumber ||
-                              "Unnamed Line"}
-                          </span>
+                          <span className="truncate">{lineName(c)}</span>
+                          {c.hasOwnRules && (
+                            <span className="shrink-0 text-[10px] text-[#637571] dark:text-dark-text-secondary">
+                              Own rules
+                            </span>
+                          )}
                         </div>
                       </SelectItem>
                     ))}
@@ -916,6 +963,50 @@ export function AiAgentSettings() {
                 </Select>
               </div>
             </div>
+
+            {/* Which lines these rules reach */}
+            <div className="mt-5 flex flex-col gap-3 rounded-xl border border-[#d5eae5] bg-[#f2f9f7] px-4 py-3 text-xs text-[#4b605b] sm:flex-row sm:items-center sm:justify-between dark:border-dark-border dark:bg-dark-tertiary/40 dark:text-dark-text-secondary">
+              <p className="min-w-0 break-words leading-5">
+                {isAll
+                  ? linesWithOwnRules.length === 0
+                    ? "Every line follows these rules. To give one its own, choose it above, change its rules and save."
+                    : `Every line follows these rules, except those with their own: ${linesWithOwnRules.map(lineName).join(", ")}.`
+                  : selected?.hasOwnRules
+                    ? "This line has its own rules. Changes to All do not reach it."
+                    : "This line follows the rules set for All. Change something here and save to give it its own."}
+              </p>
+              {(isAll
+                ? linesWithOwnRules.length > 0
+                : selected?.hasOwnRules) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmingDrop(true)}
+                  className="shrink-0 self-start text-xs sm:self-auto"
+                >
+                  {isAll ? "Use for every line" : "Follow All instead"}
+                </Button>
+              )}
+            </div>
+            <ConfirmationDialog
+              open={confirmingDrop}
+              onOpenChange={setConfirmingDrop}
+              title={
+                isAll
+                  ? "Use these rules for every line?"
+                  : "Follow All instead?"
+              }
+              description={
+                isAll
+                  ? `The own rules of ${linesWithOwnRules.map(lineName).join(", ")} will be deleted. This cannot be undone.`
+                  : `The own rules of ${lineName(selected)} will be deleted, and it will follow the rules set for All. This cannot be undone.`
+              }
+              confirmText="Delete own rules"
+              isDestructive
+              isLoading={dropping}
+              onConfirm={handleDropOwnRules}
+            />
 
             {/* Quick Line Controls */}
             <div className="mt-5 grid gap-4 border-t border-[#edf6f4] pt-5 dark:border-dark-border sm:grid-cols-4">
@@ -929,7 +1020,9 @@ export function AiAgentSettings() {
                     setStoreName(e.target.value);
                     handleFieldChange();
                   }}
-                  placeholder="e.g. Meghna Shop BD"
+                  placeholder={
+                    isAll ? "Each line's own name" : "e.g. Meghna Shop BD"
+                  }
                   className="rounded-xl text-xs"
                 />
               </div>
@@ -989,7 +1082,9 @@ export function AiAgentSettings() {
                     htmlFor="line-enabled"
                     className="text-xs font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
                   >
-                    Enable AI on this line
+                    {isAll
+                      ? "Enable AI on all lines"
+                      : "Enable AI on this line"}
                   </label>
                 </div>
               </div>
@@ -1268,7 +1363,7 @@ A: জি অবশ্যই! সাইজে কোনো সমস্যা �
                 ) : (
                   <Save className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                Save Line Settings
+                {isAll ? "Save for all lines" : "Save Line Settings"}
               </Button>
             </div>
           </div>

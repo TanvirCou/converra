@@ -1,4 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import {
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { db } from "@converra/database";
 import { DEFAULT_SLA_WEEKLY_SCHEDULE } from "@converra/shared";
 import { sql } from "kysely";
@@ -378,6 +383,84 @@ integrationTest(
       for (const command of commands)
         expect(command.payload.reply_to).toBe("confirmed-wa-id");
     });
+  },
+);
+
+integrationTest(
+  "a photo with its text goes to the chosen customer alone",
+  async () => {
+    const stored = new Map<string, PutObjectCommand["input"]>();
+    const storage = spyOn(S3Client.prototype, "send").mockImplementation(
+      (async (command: unknown) => {
+        if (command instanceof PutObjectCommand) {
+          stored.set(String(command.input.Key), command.input);
+        }
+        if (command instanceof HeadObjectCommand) {
+          return stored.get(String(command.input.Key)) ?? {};
+        }
+        return {};
+      }) as never,
+    );
+    try {
+      await withTenantAndUsers(async ({ companyId, ownerHeaders }) => {
+        const tenant = getTenantConnection(companyId);
+        const contactId = await setupSendableContact(companyId);
+        // Someone else in the inbox, who must not receive it.
+        await setupSendableContact(companyId);
+        const { jid } = await tenant
+          .selectFrom("contacts")
+          .select("jid")
+          .where("id", "=", contactId)
+          .executeTakeFirstOrThrow();
+
+        const form = new FormData();
+        form.append(
+          "file",
+          new File(
+            [new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70])],
+            "Black Tea 400 g.jpg",
+            { type: "image/jpeg" },
+          ),
+        );
+        const { "content-type": _json, ...uploadHeaders } = ownerHeaders;
+        const uploaded = await app.request("/api/media/upload", {
+          method: "POST",
+          headers: uploadHeaders,
+          body: form,
+        });
+        expect(uploaded.status).toBe(200);
+        const { mediaUrl } = (
+          (await uploaded.json()) as { data: { mediaUrl: string } }
+        ).data;
+
+        const caption = "Black Tea 400 g\n৳210 / pack";
+        const sent = await app.request("/api/messages", {
+          method: "POST",
+          headers: ownerHeaders,
+          body: JSON.stringify({
+            contactId,
+            content: caption,
+            messageType: "image",
+            mediaUrl,
+          }),
+        });
+        expect(sent.status).toBe(200);
+        const commands = await tenant
+          .selectFrom("nats_outbox")
+          .select("payload")
+          .execute();
+        expect(commands).toHaveLength(1);
+        expect(commands[0]?.payload).toMatchObject({
+          to: jid,
+          type: "image",
+          caption,
+          mime_type: "image/jpeg",
+          media_object_key: [...stored.keys()][0],
+        });
+      });
+    } finally {
+      storage.mockRestore();
+    }
   },
 );
 

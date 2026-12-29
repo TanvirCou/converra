@@ -1,4 +1,6 @@
+import { isNeededAt } from "@converra/shared";
 import { z } from "zod";
+import { imageDataUrl } from "../../lib/image-data-url.js";
 import type { PlanFeature } from "../billing/entitlements.service.js";
 import type { MemberPermissions } from "../permission.service.js";
 import * as businesses from "./businesses.service.js";
@@ -13,6 +15,7 @@ import * as map from "./map.service.js";
 import * as mapSettings from "./map-settings.service.js";
 import * as drafts from "./order-drafts.service.js";
 import * as orders from "./orders.service.js";
+import * as invoiceChat from "./invoice-chat.service.js";
 import * as payments from "./payments.service.js";
 import * as products from "./products.service.js";
 import * as riders from "./riders.service.js";
@@ -26,6 +29,7 @@ const id = z.string().uuid();
 const ids = z.array(id).min(1).max(5000);
 const short = z.string().max(500);
 const long = z.string().max(2000);
+const page = z.number().int().min(1).max(100_000);
 const latitude = z.number().min(-90).max(90);
 const longitude = z.number().min(-180).max(180);
 /** Forms send null, undefined or a value for the same empty field. */
@@ -116,6 +120,8 @@ const product = z
     ),
     wholesalePriceBdt: money.nullish(),
     wholesaleMinQty: z.number().positive().max(999_999_999).nullish(),
+    // Null removes the picture, so it must not be read as left out.
+    imageDataUrl: imageDataUrl("picture").nullable().optional(),
   })
   .refine(
     (p) => (p.wholesalePriceBdt == null) === (p.wholesaleMinQty == null),
@@ -127,7 +133,11 @@ const orderItem = z.object({
   quantity: z.number().min(0).max(999_999_999),
   unitPriceBdt: money,
   choices: maybe(z.array(z.object({ option: short, name: short })).max(100)),
+  note: short.nullish(),
 });
+const neededAt = z
+  .string()
+  .refine(isNeededAt, "Enter a day that exists, and a time.");
 const items = z.array(orderItem).max(500);
 const payment = {
   amountBdt: z
@@ -286,6 +296,11 @@ export const salesActions: Record<string, SalesAction> = {
     [maybe(z.object({ q: maybe(short), isActive: maybe(z.boolean()) }))],
     products.getProducts,
   ),
+  getProductPicture: read(
+    "can_view_products",
+    [id],
+    products.getProductPicture,
+  ),
   createProduct: write("can_add_products", [product], products.createProduct),
   updateProduct: write(
     "can_edit_products",
@@ -414,6 +429,8 @@ export const salesActions: Record<string, SalesAction> = {
         totalAmountBdt: money.nullish(),
         isDirectTotal: maybe(z.boolean()),
         items: maybe(items),
+        // Null means as soon as possible, so it is not read as left out.
+        neededAt: neededAt.nullable().optional(),
         allowShort: maybe(z.boolean()),
       }),
     ],
@@ -450,10 +467,22 @@ export const salesActions: Record<string, SalesAction> = {
     [id],
     payments.issueInvoice,
   ),
-  getPaymentsOverview: read(
+  getInvoiceLogo: read("can_view_orders", [], invoiceChat.getInvoiceLogo),
+  getContactInvoices: read(
+    "can_view_orders",
+    [id, maybe(id)],
+    invoiceChat.getContactInvoices,
+  ),
+  getOrderChat: read("can_view_orders", [id], invoiceChat.getOrderChat),
+  getPaymentsReceived: read(
     "can_view_revenue",
-    [z.enum(["today", "week", "month"])],
-    payments.getPaymentsOverview,
+    [z.enum(["today", "week", "month"]), page],
+    payments.getPaymentsReceived,
+  ),
+  getCustomerDues: read(
+    "can_view_revenue",
+    [short, page],
+    payments.getCustomerDues,
   ),
   getOrderBoard: read("can_view_orders", [], orders.getOrderBoard),
   getSalesSettings: read("can_view_sales", [], settings.getSalesSettings),
@@ -472,6 +501,7 @@ export const salesActions: Record<string, SalesAction> = {
             .refine(distinct, "Two delivery areas have the same name."),
         ),
         aiOrders: maybe(z.boolean()),
+        aiPictures: maybe(z.boolean()),
         invoice: maybe(
           z.object({
             name: maybe(short),
@@ -764,6 +794,7 @@ export const salesActions: Record<string, SalesAction> = {
         items,
         deliveryFeeBdt: maybe(money),
         note: maybe(long),
+        neededAt: maybe(neededAt),
         payment: maybe(z.object(payment)),
         draft: maybe(z.object({ id, revision: z.number().int() })),
         allowShort: maybe(z.boolean()),

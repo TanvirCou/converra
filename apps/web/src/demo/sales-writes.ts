@@ -169,12 +169,14 @@ const productValues = (data: ProductInput) => ({
   options: data.options ?? [],
   wholesalePriceBdt: data.wholesalePriceBdt ?? null,
   wholesaleMinQty: data.wholesaleMinQty ?? null,
+  ...(data.imageDataUrl !== undefined && { imageUrl: data.imageDataUrl }),
 });
 
 export function createProduct(data: ProductInput) {
   const id = newId();
   sales.products.push({
     id,
+    imageUrl: null,
     ...productValues(data),
     isAvailable: true,
     isActive: true,
@@ -349,6 +351,7 @@ const toLines = (items: OrderItemInput[]) =>
       quantity: item.quantity,
       unitPriceBdt: item.unitPriceBdt,
       choices: item.choices ?? [],
+      note: text(item.note),
     }),
   );
 const lineTotal = (items: OrderItemInput[]) =>
@@ -451,6 +454,7 @@ export function createChatOrder(
     deliveryAddress: address,
     deliveryFeeBdt: fee,
     note: text(input.note),
+    neededAt: input.neededAt ?? null,
     totalAmountBdt: total,
     tracksPayment: true,
     items: toLines(items),
@@ -494,6 +498,7 @@ export function updateOrder(data: UpdateOrderInput) {
   o.totalAmountBdt = isDirect
     ? (data.totalAmountBdt ?? o.totalAmountBdt)
     : lineTotal([...items, { quantity: 1, unitPriceBdt: o.deliveryFeeBdt }]);
+  if (data.neededAt !== undefined) o.neededAt = data.neededAt;
   o.items = isDirect ? [] : toLines(items);
   settleStock([o], data);
   return done;
@@ -914,6 +919,7 @@ export function saveSalesSettings(
   if (input.businessType) settings.businessType = input.businessType;
   if (input.deliveryFees) settings.deliveryFees = input.deliveryFees;
   if (input.aiOrders !== undefined) settings.aiOrders = input.aiOrders;
+  if (input.aiPictures !== undefined) settings.aiPictures = input.aiPictures;
   if (input.invoice) {
     settings.invoice = {
       name: text(input.invoice.name),

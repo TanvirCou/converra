@@ -1,11 +1,15 @@
 import { db as publicDb } from "@converra/database";
 import {
+  type CustomerDues,
+  matchesCustomer,
   orderBalance,
   PAYMENT_METHODS,
+  PAYMENTS_PAGE_SIZE,
   type PaymentInput,
   type PaymentMethod,
   type PaymentPeriod,
-  type PaymentsOverview,
+  type PaymentsReceived,
+  paymentsPage,
 } from "@converra/shared";
 import { sql, type Transaction } from "kysely";
 import {
@@ -367,69 +371,26 @@ const PERIOD_START: Record<PaymentPeriod, string> = {
   week: "week",
   month: "month",
 };
-const LISTED = 200;
 
-/** Money in for a period, and who still owes. */
-export async function getPaymentsOverview(
+/** Money in for a period. */
+export async function getPaymentsReceived(
   ctx: SalesContext,
   period: PaymentPeriod,
-): Promise<PaymentsOverview> {
+  page: number,
+): Promise<PaymentsReceived> {
   const since = sql<Date>`date_trunc(${PERIOD_START[period]}, now() AT TIME ZONE ${DHAKA}) AT TIME ZONE ${DHAKA}`;
-  const open = ctx.db
-    .selectFrom("salesOrders as o")
-    .innerJoin("salesBusinesses as b", "b.id", "o.businessId")
-    .leftJoin(paidTotals(ctx.db).as("paid"), "paid.orderId", "o.id")
-    .where("o.tracksPayment", "=", true);
-  const [totals, payments, balances, held] = await Promise.all([
+  const [totals, held] = await Promise.all([
     ctx.db
       .selectFrom("salesPayments")
       .select((eb) => [
         "method",
         "kind",
         eb.fn.sum<string>("amountBdt").as("amount"),
+        eb.fn.countAll<string>().as("count"),
       ])
       .where("voidedAt", "is", null)
       .where("createdAt", ">=", since)
       .groupBy(["method", "kind"])
-      .execute(),
-    ctx.db
-      .selectFrom("salesPayments as p")
-      .innerJoin("salesOrders as o", "o.id", "p.orderId")
-      .innerJoin("salesBusinesses as b", "b.id", "o.businessId")
-      .leftJoin("salesRiders as r", "r.id", "p.riderId")
-      .select([
-        "r.name as riderName",
-        "p.id",
-        "p.kind",
-        "p.amountBdt",
-        "p.method",
-        "p.reference",
-        "p.createdAt",
-        "p.createdBy",
-        "o.id as orderId",
-        "o.externalOrderId",
-        "b.name as customerName",
-      ])
-      .where("p.voidedAt", "is", null)
-      .where("p.createdAt", ">=", since)
-      .orderBy("p.createdAt", "desc")
-      .limit(LISTED)
-      .execute(),
-    open
-      .select([
-        "o.status",
-        "o.totalAmountBdt",
-        "o.tracksPayment",
-        "paid.paidBdt",
-        "b.id",
-        "b.name",
-        "b.phoneRaw",
-        sql<Date>`coalesce(o.ordered_at, o.created_at)`.as("at"),
-      ])
-      // Settled orders are most of them, and add nothing here.
-      .where(
-        sql<boolean>`coalesce(paid.paid_bdt, 0) <> CASE WHEN o.status IN ('CANCELLED', 'RETURNED') THEN 0 ELSE coalesce(o.total_amount_bdt, 0) END`,
-      )
       .execute(),
     ctx.db
       .selectFrom("salesPayments")
@@ -439,6 +400,34 @@ export async function getPaymentsOverview(
       .where("voidedAt", "is", null)
       .executeTakeFirstOrThrow(),
   ]);
+  const paymentCount = totals.reduce((sum, row) => sum + Number(row.count), 0);
+  const shown = paymentsPage(page, paymentCount);
+  const payments = await ctx.db
+    .selectFrom("salesPayments as p")
+    .innerJoin("salesOrders as o", "o.id", "p.orderId")
+    .innerJoin("salesBusinesses as b", "b.id", "o.businessId")
+    .leftJoin("salesRiders as r", "r.id", "p.riderId")
+    .select([
+      "r.name as riderName",
+      "p.id",
+      "p.kind",
+      "p.amountBdt",
+      "p.method",
+      "p.reference",
+      "p.createdAt",
+      "p.createdBy",
+      "o.id as orderId",
+      "o.externalOrderId",
+      "b.name as customerName",
+    ])
+    .where("p.voidedAt", "is", null)
+    .where("p.createdAt", ">=", since)
+    .orderBy("p.createdAt", "desc")
+    // One sum for several orders is saved at the same moment.
+    .orderBy("p.id")
+    .limit(PAYMENTS_PAGE_SIZE)
+    .offset((shown - 1) * PAYMENTS_PAGE_SIZE)
+    .execute();
 
   const names = await memberNames(payments.map((row) => row.createdBy));
   const methods = new Map<
@@ -451,7 +440,53 @@ export async function getPaymentsOverview(
     else entry.refundedBdt = Number(row.amount);
     methods.set(row.method, entry);
   }
-  const customers = new Map<string, PaymentsOverview["customers"][number]>();
+  return {
+    methods: [...methods].map(([method, sums]) => ({ method, ...sums })),
+    payments: payments.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      amountBdt: Number(row.amountBdt),
+      method: row.method,
+      reference: row.reference,
+      createdAt: row.createdAt.toISOString(),
+      recordedBy: row.riderName ?? names.get(row.createdBy ?? "") ?? null,
+      orderId: row.orderId,
+      orderNumber: row.externalOrderId ?? row.orderId.slice(0, 8),
+      customerName: row.customerName,
+    })),
+    page: shown,
+    paymentCount,
+    withRidersBdt: Number(held.cash ?? 0),
+  };
+}
+
+/** Who still owes, of any day. */
+export async function getCustomerDues(
+  ctx: SalesContext,
+  search = "",
+  page = 1,
+): Promise<CustomerDues> {
+  const balances = await ctx.db
+    .selectFrom("salesOrders as o")
+    .innerJoin("salesBusinesses as b", "b.id", "o.businessId")
+    .leftJoin(paidTotals(ctx.db).as("paid"), "paid.orderId", "o.id")
+    .where("o.tracksPayment", "=", true)
+    .select([
+      "o.status",
+      "o.totalAmountBdt",
+      "o.tracksPayment",
+      "paid.paidBdt",
+      "b.id",
+      "b.name",
+      "b.phoneRaw",
+      sql<Date>`coalesce(o.ordered_at, o.created_at)`.as("at"),
+    ])
+    // Settled orders are most of them, and add nothing here.
+    .where(
+      sql<boolean>`coalesce(paid.paid_bdt, 0) <> CASE WHEN o.status IN ('CANCELLED', 'RETURNED') THEN 0 ELSE coalesce(o.total_amount_bdt, 0) END`,
+    )
+    .execute();
+  const customers = new Map<string, CustomerDues["customers"][number]>();
   for (const row of balances) {
     const { dueBdt, refundBdt } = balanceOf(row);
     const customer = customers.get(row.id) ?? {
@@ -475,27 +510,24 @@ export async function getPaymentsOverview(
     customers.set(row.id, customer);
   }
   const owing = [...customers.values()].sort(
-    (a, b) => b.dueBdt - a.dueBdt || b.refundBdt - a.refundBdt,
+    (a, b) =>
+      b.dueBdt - a.dueBdt ||
+      b.refundBdt - a.refundBdt ||
+      a.businessId.localeCompare(b.businessId),
   );
+  const found = search.trim()
+    ? owing.filter((customer) => matchesCustomer(search, customer))
+    : owing;
+  const shown = paymentsPage(page, found.length);
   return {
-    methods: [...methods].map(([method, sums]) => ({ method, ...sums })),
-    payments: payments.map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      amountBdt: Number(row.amountBdt),
-      method: row.method,
-      reference: row.reference,
-      createdAt: row.createdAt.toISOString(),
-      recordedBy: row.riderName ?? names.get(row.createdBy ?? "") ?? null,
-      orderId: row.orderId,
-      orderNumber: row.externalOrderId ?? row.orderId.slice(0, 8),
-      customerName: row.customerName,
-    })),
-    withRidersBdt: Number(held.cash ?? 0),
     totalDueBdt: round(owing.reduce((sum, c) => sum + c.dueBdt, 0)),
     totalRefundBdt: round(owing.reduce((sum, c) => sum + c.refundBdt, 0)),
-    customerCount: owing.length,
-    customers: owing.slice(0, LISTED),
+    page: shown,
+    customerCount: found.length,
+    customers: found.slice(
+      (shown - 1) * PAYMENTS_PAGE_SIZE,
+      shown * PAYMENTS_PAGE_SIZE,
+    ),
   };
 }
 

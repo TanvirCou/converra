@@ -20,7 +20,7 @@ import {
 const REPLACES = [
   ["Chats on one person's phone", "One inbox the whole team can answer"],
   ["Orders in a notebook", "Orders saved beside the customer"],
-  ["Addresses in a spreadsheet", "Businesses on a map, with routes"],
+  ["Addresses in a spreadsheet", "Customers on a map, with routes"],
   ["Courier status in another tab", "Status on the order itself"],
 ];
 
@@ -28,8 +28,8 @@ export function HomePage() {
   const { isAuthenticated } = useAuth();
   const { data: site } = useSiteInfo();
   usePageMeta(
-    "Converra: customer chats, field sales and orders in one place",
-    "A shared WhatsApp inbox, order book, territory map and courier tracking for sales teams in Bangladesh.",
+    "Converra: customer chats, orders and delivery in one place",
+    "A shared WhatsApp, Messenger and Instagram inbox, order book and courier tracking for online shops and distributors in Bangladesh.",
   );
   const faq = getFaq(site);
 
@@ -40,11 +40,12 @@ export function HomePage() {
       >
         <div>
           <h1 className="text-5xl font-bold sm:text-6xl xl:text-7xl">
-            From a shop's message to a delivered order
+            From a customer's message to a delivered order
           </h1>
           <p className={`mt-6 max-w-xl text-xl ${muted}`}>
-            Converra joins your WhatsApp inbox, order book, territory map and
-            courier in one workspace, so no order is lost on somebody's phone.
+            Converra joins your WhatsApp, Messenger and Instagram inbox, order
+            book and courier in one workspace, so no order is lost on somebody's
+            phone.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             {isAuthenticated && !IS_DEMO ? (

@@ -230,9 +230,18 @@ export function detectCustomerLanguage(text: string): SupportedLanguage {
 export function sanitizeAiReply(
   text: string,
   targetLanguage: SupportedLanguage | string = "banglish",
+  /** Names that stay in their own script, such as those of products. */
+  keep: string[] = [],
 ): string {
   if (!text) return "";
-  let cleaned = text;
+  // The longest first, so "মধু (বড়)" is not cut by "মধু".
+  const names = keep
+    .filter((name) => /[\u0980-\u09FF]/.test(name))
+    .sort((a, b) => b.length - a.length);
+  let cleaned = names.reduce(
+    (result, name, index) => result.replaceAll(name, `\uE000${index}\uE001`),
+    text,
+  );
 
   // 1. Strictly strip any Devanagari / Hindi Unicode range (U+0900 to U+097F)
   cleaned = cleaned.replace(/[\u0900-\u097F]+/g, "").trim();
@@ -266,6 +275,7 @@ export function sanitizeAiReply(
   cleaned = cleaned
     .replace(/\s{2,}/g, " ")
     .replace(/\s+([.,!?])/g, "$1")
+    .replace(/\uE000(\d+)\uE001/g, (_, index) => names[Number(index)] ?? "")
     .trim();
 
   return cleaned;

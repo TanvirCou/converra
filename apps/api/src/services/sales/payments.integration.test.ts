@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@converra/database";
 import {
   type ChatOrderInput,
+  PAYMENTS_PAGE_SIZE,
   type PaymentInput,
   ROLE_PERMISSION_PRESETS,
 } from "@converra/shared";
@@ -21,6 +22,7 @@ import { getContactSales } from "./chat-link.service.js";
 import { createChatOrder } from "./chat-order.service.js";
 import { getSalesDb, type SalesContext } from "./context.js";
 import { getSalesToday } from "./dashboard.service.js";
+import { getContactInvoices, getOrderChat } from "./invoice-chat.service.js";
 import {
   bulkDeleteOrders,
   cancelOrder,
@@ -31,7 +33,8 @@ import {
   updateOrder,
 } from "./orders.service.js";
 import {
-  getPaymentsOverview,
+  getCustomerDues,
+  getPaymentsReceived,
   issueInvoice,
   receiveCustomerPayment,
   recordPayment,
@@ -231,13 +234,14 @@ describe("payments", () => {
       .where("id", "=", id)
       .execute();
     expect(await balance(id)).toMatchObject({ state: "none", dueBdt: 0 });
-    const { customers } = await getPaymentsOverview(ctx, "month");
+    const { customers } = await getCustomerDues(ctx, "Old");
     expect(customers.some((c) => c.businessId === business)).toBe(false);
     await pay(id, 400);
     expect(await balance(id)).toMatchObject({ state: "partial", dueBdt: 500 });
   });
 
   integrationTest("takes an advance with a chat order", async () => {
+    const stranger = crypto.randomUUID();
     const { id: contactId } = await ctx.db
       .insertInto("contacts")
       .values({ pushName: "Rima" })
@@ -269,30 +273,110 @@ describe("payments", () => {
       dueBdt: 800,
       recentOrders: [{ balance: { state: "partial" } }],
     });
+
+    // Its invoice can go to this chat, and to no other customer's.
+    await ctx.db
+      .insertInto("contacts")
+      .values({ id: stranger, pushName: "Someone else" })
+      .execute();
+    expect(await getContactInvoices(ctx, contactId)).toMatchObject([
+      {
+        id: good.id,
+        totalBdt: 1000,
+        invoiceNumber: null,
+        balance: { dueBdt: 800 },
+      },
+    ]);
+    expect(await getContactInvoices(ctx, contactId, good.id)).toHaveLength(1);
+    expect(await getContactInvoices(ctx, stranger, good.id)).toEqual([]);
+    expect(await getOrderChat(ctx, good.id)).toEqual({ contactId });
+    // A member who may not open the chat learns neither the chat nor orders.
+    const outsider = { ...ctx, canSeeContact: async () => false };
+    expect(await getOrderChat(outsider, good.id)).toEqual({ contactId: null });
+    await expect(getContactInvoices(outsider, contactId)).rejects.toThrow(
+      "Contact not found",
+    );
+    // A cancelled order gets no invoice, but keeps the one it has.
+    const cancel = (status: "CANCELLED" | "PENDING") =>
+      ctx.db
+        .updateTable("salesOrders")
+        .set({ status })
+        .where("id", "=", good.id)
+        .execute();
+    await cancel("CANCELLED");
+    expect(await getContactInvoices(ctx, contactId)).toEqual([]);
+    await cancel("PENDING");
+
     expect(
       (await getOrderBoard(ctx)).orders.find((o) => o.id === good.id)?.balance,
     ).toMatchObject({ dueBdt: 800 });
   });
 
   integrationTest("adds up the period and the dues", async () => {
-    const overview = await getPaymentsOverview(ctx, "today");
+    const received = await getPaymentsReceived(ctx, "today", 1);
+    const payments = [...received.payments];
+    for (let page = 2; payments.length < received.paymentCount; page++) {
+      const next = await getPaymentsReceived(ctx, "today", page);
+      expect(next.page).toBe(page);
+      expect(next.methods).toEqual(received.methods);
+      payments.push(...next.payments);
+    }
+    expect(received.payments.length).toBeLessThanOrEqual(PAYMENTS_PAGE_SIZE);
+    // No payment is on two pages, and none is left out.
+    expect(new Set(payments.map((p) => p.id)).size).toBe(received.paymentCount);
     const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
-    for (const { method, receivedBdt, refundedBdt } of overview.methods) {
+    for (const { method, receivedBdt, refundedBdt } of received.methods) {
       const listed = (kind: string) =>
         sum(
-          overview.payments
+          payments
             .filter((p) => p.method === method && p.kind === kind)
             .map((p) => p.amountBdt),
         );
       expect(listed("payment")).toBe(receivedBdt);
       expect(listed("refund")).toBe(refundedBdt);
     }
-    expect(overview.customers[0]).toMatchObject({ name: "Rima", dueBdt: 800 });
-    expect(sum(overview.customers.map((c) => c.dueBdt))).toBe(
-      overview.totalDueBdt,
-    );
-    expect(overview.customers.some((c) => c.name === "Race")).toBe(false);
+    const dues = await getCustomerDues(ctx);
+    expect(dues.customers[0]).toMatchObject({ name: "Rima", dueBdt: 800 });
+    expect(sum(dues.customers.map((c) => c.dueBdt))).toBe(dues.totalDueBdt);
+    expect(dues.customers.some((c) => c.name === "Race")).toBe(false);
   });
+
+  integrationTest(
+    "shows dues ten at a time, and finds a customer",
+    async () => {
+      const before = await getCustomerDues(ctx);
+      for (let i = 1; i <= 12; i++) {
+        const { businessId } = await createBusiness(ctx, {
+          name: `Paged ${i}`,
+          phoneRaw: `+880 1799-0000${String(i).padStart(2, "0")}`,
+        });
+        await order(businessId, 5);
+      }
+      const first = await getCustomerDues(ctx);
+      expect(first.customers).toHaveLength(PAYMENTS_PAGE_SIZE);
+      expect(first.customerCount).toBe(before.customerCount + 12);
+      const listed = [...first.customers];
+      for (let page = 2; listed.length < first.customerCount; page++) {
+        listed.push(...(await getCustomerDues(ctx, "", page)).customers);
+      }
+      expect(new Set(listed.map((c) => c.businessId)).size).toBe(
+        first.customerCount,
+      );
+      // A search covers every page and leaves the sums alone.
+      const found = await getCustomerDues(ctx, "01799000012");
+      expect(found.customers.map((c) => c.name)).toEqual(["Paged 12"]);
+      expect(found.totalDueBdt).toBe(first.totalDueBdt);
+      expect((await getCustomerDues(ctx, "paged")).customerCount).toBe(12);
+      // A page that is gone becomes the last one.
+      expect(await getCustomerDues(ctx, "paged", 99)).toMatchObject({
+        page: 2,
+      });
+      expect(await getCustomerDues(ctx, "nobody")).toMatchObject({
+        page: 1,
+        customers: [],
+      });
+    },
+  );
 
   integrationTest("sums up today for the main dashboard", async () => {
     const manager = {
@@ -302,7 +386,7 @@ describe("payments", () => {
     const before = await getSalesToday(manager);
     expect(before).toMatchObject({
       openOrders: (await getOrderBoard(ctx)).total,
-      dueBdt: (await getPaymentsOverview(ctx, "today")).totalDueBdt,
+      dueBdt: (await getCustomerDues(ctx)).totalDueBdt,
       aiOrders: 0,
     });
     const business = await customer("Today");
@@ -380,8 +464,8 @@ describe("payments", () => {
     ]);
     expect(record.permission).toBe("can_take_payments");
     expect(salesActions.voidPayment.permission).toBe("can_void_payments");
-    expect(salesActions.getPaymentsOverview.permission).toBe(
-      "can_view_revenue",
-    );
+    for (const name of ["getPaymentsReceived", "getCustomerDues"]) {
+      expect(salesActions[name].permission).toBe("can_view_revenue");
+    }
   });
 });

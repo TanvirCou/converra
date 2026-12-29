@@ -1,6 +1,6 @@
 import type { ProductInput, ProductOption } from "@converra/shared";
-import { Loader2, Plus, X } from "lucide-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { ImagePlus, Loader2, Plus, X } from "lucide-react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,8 +17,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { prepareProductImage } from "@/lib/product-image";
 import { createProduct, updateProduct } from "@/sales/api";
 import { useBusinessType } from "@/sales/business-type";
+import { ProductThumb } from "./ProductThumb";
 
 export interface EditableProduct {
   id: string;
@@ -30,6 +32,7 @@ export interface EditableProduct {
   options: ProductOption[];
   wholesalePriceBdt: number | null;
   wholesaleMinQty: number | null;
+  imageUrl: string | null;
 }
 
 interface ChoiceRow {
@@ -93,6 +96,9 @@ export function ProductForm({
       ),
     })),
   );
+  // Undefined while the picture stays as it is.
+  const [image, setImage] = useState<string | null>();
+  const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const listId = useId();
@@ -121,6 +127,7 @@ export function ProductForm({
           priceBdt: typed(choice.price) ?? 0,
         })),
       })),
+      imageDataUrl: image,
     };
     const numbers = [
       input.priceBdt,
@@ -170,6 +177,13 @@ export function ProductForm({
                 />
               )}
             </Field>
+            <PictureField
+              url={image === undefined ? (product?.imageUrl ?? null) : image}
+              busy={preparing}
+              onBusy={setPreparing}
+              onChange={setImage}
+              onProblem={setProblem}
+            />
             <div className="grid grid-cols-2 gap-3">
               <Field label="Price (৳)">
                 {(id) => (
@@ -289,13 +303,88 @@ export function ProductForm({
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || preparing}>
               {busy && <Loader2 className="animate-spin" />} Save product
             </Button>
           </div>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PictureField({
+  url,
+  busy,
+  onBusy,
+  onChange,
+  onProblem,
+}: {
+  url: string | null;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
+  onChange: (image: string | null) => void;
+  onProblem: (problem: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const choose = async (file: File | undefined) => {
+    if (!file) return;
+    onBusy(true);
+    try {
+      onChange(await prepareProductImage(file));
+    } catch (error) {
+      onProblem(
+        error instanceof Error
+          ? error.message
+          : "This picture could not be opened.",
+      );
+    } finally {
+      onBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center gap-4">
+      <ProductThumb url={url} className="size-20" />
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Picture</p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+          >
+            {busy ? <Loader2 className="animate-spin" /> : <ImagePlus />}
+            {url ? "Change picture" : "Add picture"}
+          </Button>
+          {url && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onChange(null)}
+            >
+              Remove
+            </Button>
+          )}
+        </div>
+        <input
+          ref={input}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+          className="hidden"
+          aria-label="Product picture"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            // Choosing the same file again has to count as a choice.
+            event.target.value = "";
+            void choose(file);
+          }}
+        />
+      </div>
+    </div>
   );
 }
 

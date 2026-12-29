@@ -4,18 +4,18 @@ import { ChatPane, DeliveryPane, MapPane, OrderPane } from "./panes";
 
 const STEPS: { title: string; body: string; pane: ReactNode }[] = [
   {
-    title: "A shop sends a message",
+    title: "A customer sends a message",
     body: "WhatsApp, Messenger, Instagram and Telegram arrive in one shared inbox. Give the chat to a person, and leave notes that only your team can see.",
     pane: <ChatPane />,
   },
   {
     title: "Your team saves the order",
-    body: "Link the contact to its business once. From then on, products, quantities, prices and past orders sit beside the conversation.",
+    body: "Pick the product, size and colour without leaving the chat. The price, the address and past orders sit beside the conversation.",
     pane: <OrderPane />,
   },
   {
     title: "The map shows where to go",
-    body: "Every business is on a map you can filter by area. Get a route from where you stand, and find nearby shops you do not serve yet.",
+    body: "Every customer is on a map you can filter by area. Give nearby parcels to your own rider, with a route from where you stand.",
     pane: <MapPane />,
   },
   {

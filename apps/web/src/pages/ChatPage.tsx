@@ -1,4 +1,5 @@
 import type { WhatsAppConnectionIdentity } from "@converra/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -41,6 +42,10 @@ import {
   MessageActionsProvider,
   type SharedContactCard,
 } from "../contexts/message-actions-context";
+import {
+  invalidateChatList,
+  invalidateCustomerTimelines,
+} from "../contexts/realtime/cache-utils";
 import { useWorkspace } from "../contexts/workspace-context";
 import { useChatPageState } from "../hooks/chat";
 import { useCustomerChats } from "../hooks/contact/useCustomerChats";
@@ -53,6 +58,7 @@ import { useChannelConversation } from "../hooks/useChannelConversations";
 import { useComposerAccess } from "../hooks/useComposerAccess";
 import { useCreateContact } from "../hooks/useContact";
 import { useGroup } from "../hooks/useGroups";
+import { infiniteMessageKeys } from "../hooks/useInfiniteMessages";
 import { useWhatsAppConnectionsList } from "../hooks/whatsapp";
 import { sendChannelMessage } from "../lib/api/channel-conversations";
 import { ApiRequestError } from "../lib/api/client";
@@ -197,6 +203,18 @@ export function ChatPage() {
     data: channelCapabilities,
     isLoading: areChannelCapabilitiesLoading,
   } = useChannelAccountCapabilities(channelConversation?.channelAccountId);
+  const queryClient = useQueryClient();
+  /** Show what was just sent without waiting for the realtime signal. */
+  const showSent = useCallback(
+    (conversationId: string) => {
+      queryClient.invalidateQueries({
+        queryKey: infiniteMessageKeys.list(conversationId),
+      });
+      invalidateCustomerTimelines(queryClient);
+      invalidateChatList(queryClient);
+    },
+    [queryClient],
+  );
   const handleChannelSendMessage = useCallback(
     (content: string, replyToMessageId?: string, mentionedJids?: string[]) => {
       if (channelConversation) {
@@ -204,13 +222,19 @@ export function ChatPage() {
           content,
           messageType: "text",
           replyToMessageId,
-        });
+        }).then(
+          () => showSent(channelConversation.id),
+          (error: unknown) =>
+            toast.error(
+              error instanceof Error ? error.message : "Failed to send message",
+            ),
+        );
         handleClearReply();
         return;
       }
       handleSendMessage(content, replyToMessageId, mentionedJids);
     },
-    [channelConversation, handleClearReply, handleSendMessage],
+    [channelConversation, handleClearReply, handleSendMessage, showSent],
   );
   const handleChannelAttachFile = useCallback(
     async (
@@ -243,9 +267,11 @@ export function ChatPage() {
           error instanceof Error ? error.message : "Failed to send attachment",
         );
         return false;
+      } finally {
+        showSent(channelConversation.id);
       }
     },
-    [channelConversation, handleAttachFile],
+    [channelConversation, handleAttachFile, showSent],
   );
 
   const handleOpenSharedContact = useCallback((contact: SharedContactCard) => {
@@ -518,6 +544,7 @@ export function ChatPage() {
                 <MessageComposer
                   conversationId={channelConversation.id}
                   contactId={selectedChatId}
+                  customerId={isSelectedGroup ? null : orderContactId}
                   replyToMessage={replyToMessage}
                   onClearReply={handleClearReply}
                   onSendMessage={handleChannelSendMessage}
@@ -550,6 +577,7 @@ export function ChatPage() {
               <MessageComposer
                 conversationId={activeThread?.jid ?? threadContact.jid}
                 contactId={composerChatId}
+                customerId={isSelectedGroup ? null : orderContactId}
                 replyToMessage={replyToMessage}
                 onClearReply={handleClearReply}
                 onSendMessage={handleSendMessage}

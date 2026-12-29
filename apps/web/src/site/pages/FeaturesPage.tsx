@@ -38,11 +38,11 @@ const AREAS: {
   },
   {
     id: "orders",
-    title: "Businesses, products and orders",
+    title: "Customers, products and orders",
     body: "The order book your whole team shares, linked to the chat it came from.",
     points: [
-      "One page per business with contacts and past orders",
-      "Product list with prices in taka",
+      "One page per customer with contacts and past orders",
+      "Products with pictures, sizes, colours and stock",
       "Order status from pending to delivered or returned",
       "Dashboard of sales by day, area and status",
     ],
@@ -53,9 +53,9 @@ const AREAS: {
     title: "Territory map",
     body: "See where your customers are and plan the day around them.",
     points: [
-      "Businesses on a map, filtered by area and status",
+      "Customers on a map, filtered by area and status",
       "Routes and travel time from where you are",
-      "Find nearby shops and add them in one step",
+      "Find nearby shops to supply and add them in one step",
       "Works with Google Maps or Geoapify",
     ],
     pane: <MapPane />,

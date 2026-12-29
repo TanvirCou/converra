@@ -13,6 +13,7 @@ import { isSoldOut } from "@converra/shared";
 import { Pagination } from "@/sales/components/ui/Pagination";
 import { formatBdt } from "@/lib/api/billing";
 import { type EditableProduct, ProductForm } from "@/sales/components/products/ProductForm";
+import { ProductThumb } from "@/sales/components/products/ProductThumb";
 import { useToast } from "@/sales/compat/toast";
 import { Trash2, Loader2, AlertTriangle, Archive as ArchiveIcon, MoreVertical, Edit, RotateCcw, CircleCheck, CircleOff } from "lucide-react";
 
@@ -46,6 +47,8 @@ export default function ProductListClient({
   const hasActions = (product: { isActive: boolean }) =>
     canEditProduct || canDeleteProduct || (canSetAvailable && product.isActive);
   const [products, setProducts] = useState<ProductItem[]>(initialProducts);
+  // Without any picture the list stays as plain as it was.
+  const hasPictures = products.some((p) => p.imageUrl);
 
   useEffect(() => {
     setProducts(initialProducts);
@@ -405,8 +408,13 @@ export default function ProductListClient({
                     </td>
                   )}
                   <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white min-w-50">
-                    {p.name}
-                    <ProductDetails product={p} />
+                    <div className="flex items-center gap-3">
+                      {hasPictures && <ProductThumb url={p.imageUrl} onExpired={router.refresh} />}
+                      <div className="min-w-0">
+                        {p.name}
+                        <ProductDetails product={p} />
+                      </div>
+                    </div>
                   </td>
                   <td className="px-3 py-3.5 whitespace-nowrap">
                     <code className="text-xs font-mono text-brand-700 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 px-2 py-0.5 rounded border border-brand-200 dark:border-brand-500/20">
@@ -501,10 +509,15 @@ export default function ProductListClient({
               </div>
 
               {/* Product Name */}
-              <div className="font-bold text-base text-slate-900 dark:text-white line-clamp-1">
-                {p.name}
+              <div className="flex items-center gap-3">
+                {hasPictures && <ProductThumb url={p.imageUrl} className="size-12" onExpired={router.refresh} />}
+                <div className="min-w-0">
+                  <div className="font-bold text-base text-slate-900 dark:text-white line-clamp-1">
+                    {p.name}
+                  </div>
+                  <ProductDetails product={p} />
+                </div>
               </div>
-              <ProductDetails product={p} />
 
               {/* Unit & Order References */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">

@@ -46,7 +46,12 @@ export interface DraftProduct {
 /** What the customer asked for. What is left out was not mentioned. */
 export interface DraftRequest {
   /** The whole order, not only what changed. */
-  items: { product: DraftProduct; quantity: number; choices: ItemChoice[] }[];
+  items: {
+    product: DraftProduct;
+    quantity: number;
+    choices: ItemChoice[];
+    note?: string;
+  }[];
   fulfilment?: Fulfilment;
   customerName?: string;
   phone?: string;
@@ -54,6 +59,8 @@ export interface DraftRequest {
   tableName?: string;
   deliveryFeeBdt?: number | null;
   note?: string;
+  /** Null when it is wanted as soon as possible after all. */
+  neededAt?: string | null;
   paymentClaim?: string;
 }
 
@@ -79,6 +86,7 @@ const toDraft = (row: DraftRow): OrderDraft => {
     ...contents,
     gaps: row.gaps as DraftGap[],
     note: row.note,
+    neededAt: row.neededAt,
     paymentClaim: row.paymentClaim,
     totalBdt: draftTotal(contents),
     updatedAt: row.updatedAt.toISOString(),
@@ -129,6 +137,7 @@ export async function findDecidedDraft(db: SalesDb, contactId: string) {
         orderNumber: row.orderNumber,
         items: row.items,
         address: row.address,
+        neededAt: row.neededAt,
         decidedAt: row.decidedAt ?? row.updatedAt,
       }
     : null;
@@ -142,6 +151,7 @@ const itemsKey = (items: DraftItem[], withPrice = true) =>
       item.quantity,
       withPrice && item.unitPriceBdt,
       item.choices.map(({ option, name }) => [option, name]),
+      item.note ?? "",
     ]),
   );
 
@@ -172,12 +182,13 @@ export async function saveOrderDraft(
 
     const before = await findOpenDraft(trx, contact.id);
     const items: DraftItem[] = request.items.map(
-      ({ product, quantity, choices }) => ({
+      ({ product, quantity, choices, note }) => ({
         productId: product.id,
         sourceProductName: itemName(product.name, choices),
         quantity,
         unitPriceBdt: productUnitPrice(product, choices, quantity),
         choices,
+        ...(note && { note }),
       }),
     );
     if (!before) {
@@ -187,7 +198,8 @@ export async function saveOrderDraft(
         last &&
         Date.now() - last.decidedAt.getTime() < REPEAT_WINDOW_MS &&
         itemsKey(last.items, false) === itemsKey(items, false) &&
-        (!address || address === last.address)
+        (!address || address === last.address) &&
+        (!request.neededAt || request.neededAt === last.neededAt)
       ) {
         return { status: "handled" as const };
       }
@@ -223,6 +235,10 @@ export async function saveOrderDraft(
           : request.deliveryFeeBdt
         : null,
       note: text(request.note) ?? before?.note ?? null,
+      neededAt:
+        request.neededAt === undefined
+          ? (before?.neededAt ?? null)
+          : request.neededAt,
       paymentClaim: text(request.paymentClaim) ?? before?.paymentClaim ?? null,
     };
     const savedAddress = delivery && !contents.address && !!business?.address;

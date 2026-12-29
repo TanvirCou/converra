@@ -9,6 +9,7 @@ import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   type AssignableRole,
   type CompanyMember,
+  dayjs,
   GRANTABLE_PERMISSIONS,
   type MemberPermissions,
   ROLE_RANK,
@@ -33,6 +34,7 @@ import {
 } from "@/hooks/useTeam";
 import { MemberPermissionsDialog } from "./MemberPermissionsDialog";
 import { assignableRoles, ROLE_ICONS } from "./roles";
+import { AccessBadge } from "./AccessBadge";
 import type { MembersListProps } from "./types";
 import { useTranslation } from "react-i18next";
 
@@ -112,6 +114,62 @@ export function MembersList({
     }
   };
 
+  const actionMenu = (member: CompanyMember) => {
+    const canManageTarget =
+      member.userId !== currentUserId &&
+      ROLE_RANK[currentUserRole] > ROLE_RANK[member.role];
+    const canEditPermissions =
+      currentUserRole === "owner" && member.role !== "owner";
+    const items: EllipsisMenuItem[] = [];
+
+    if (canManageTarget) {
+      for (const role of assignableRoles(currentUserRole)) {
+        if (role === member.role) continue;
+        items.push({
+          id: `make-${role}`,
+          label: t(`team.makeRole.${role}`),
+          icon: ROLE_ICONS[role],
+          onClick: () => void handleRoleChange(member.userId, role),
+        });
+      }
+    }
+    if (canEditPermissions) {
+      items.push({
+        id: "permissions",
+        label: t("team.editAccess", "Edit access"),
+        icon: Settings2,
+        onClick: () => {
+          setPermissionMember(member);
+          setMenuOpenFor(null);
+        },
+      });
+    }
+    if (canManageTarget) {
+      items.push({
+        id: "remove",
+        label: t("team.removeMemberAction", "Remove member"),
+        icon: Trash2,
+        destructive: true,
+        onClick: () => {
+          setPendingRemove(member.userId);
+          setMenuOpenFor(null);
+        },
+      });
+    }
+
+    return items.length ? (
+      <EllipsisMenu
+        items={items}
+        ariaLabel={t("team.actionsFor", {
+          defaultValue: "Actions for {{name}}",
+          name: member.name || member.email,
+        })}
+        open={menuOpenFor === member.id}
+        onOpenChange={(open) => setMenuOpenFor(open ? member.id : null)}
+      />
+    ) : null;
+  };
+
   const columns: ColumnDef<CompanyMember>[] = [
     {
       id: "member",
@@ -134,22 +192,7 @@ export function MembersList({
       id: "access",
       header: t("team.access", "Access"),
       size: 160,
-      cell: ({ row }) => {
-        const hasCustomAccess = Boolean(
-          row.original.permissions &&
-            Object.keys(row.original.permissions).length,
-        );
-        return (
-          <Badge
-            variant={hasCustomAccess ? "default" : "secondary"}
-            className="text-[10px]"
-          >
-            {hasCustomAccess
-              ? t("team.customAccess", "Custom access")
-              : t("team.roleDefaults", "Role defaults")}
-          </Badge>
-        );
-      },
+      cell: ({ row }) => <AccessBadge permissions={row.original.permissions} />,
     },
     {
       accessorKey: "joinedAt",
@@ -165,62 +208,7 @@ export function MembersList({
       id: "actions",
       header: "",
       size: 56,
-      cell: ({ row }) => {
-        const member = row.original;
-        const canManageTarget =
-          member.userId !== currentUserId &&
-          ROLE_RANK[currentUserRole] > ROLE_RANK[member.role];
-        const canEditPermissions =
-          currentUserRole === "owner" && member.role !== "owner";
-        const items: EllipsisMenuItem[] = [];
-
-        if (canManageTarget) {
-          for (const role of assignableRoles(currentUserRole)) {
-            if (role === member.role) continue;
-            items.push({
-              id: `make-${role}`,
-              label: t(`team.makeRole.${role}`),
-              icon: ROLE_ICONS[role],
-              onClick: () => void handleRoleChange(member.userId, role),
-            });
-          }
-        }
-        if (canEditPermissions) {
-          items.push({
-            id: "permissions",
-            label: t("team.editAccess", "Edit access"),
-            icon: Settings2,
-            onClick: () => {
-              setPermissionMember(member);
-              setMenuOpenFor(null);
-            },
-          });
-        }
-        if (canManageTarget) {
-          items.push({
-            id: "remove",
-            label: t("team.removeMemberAction", "Remove member"),
-            icon: Trash2,
-            destructive: true,
-            onClick: () => {
-              setPendingRemove(member.userId);
-              setMenuOpenFor(null);
-            },
-          });
-        }
-
-        return items.length ? (
-          <EllipsisMenu
-            items={items}
-            ariaLabel={t("team.actionsFor", {
-              defaultValue: "Actions for {{name}}",
-              name: member.name || member.email,
-            })}
-            open={menuOpenFor === member.id}
-            onOpenChange={(open) => setMenuOpenFor(open ? member.id : null)}
-          />
-        ) : null;
-      },
+      cell: ({ row }) => actionMenu(row.original),
     },
   ];
 
@@ -294,6 +282,28 @@ export function MembersList({
         isFetching={membersQuery.isFetching}
         error={membersQuery.error}
         getRowId={(member) => member.id}
+        renderCard={(member) => (
+          <div className="p-4 text-sm">
+            <div className="flex items-start justify-between gap-2">
+              <MemberIdentity
+                member={member}
+                isCurrentUser={member.userId === currentUserId}
+              />
+              {actionMenu(member)}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#eaf4f2] pt-3 dark:border-dark-border">
+              <MemberRole role={member.role} />
+              <AccessBadge permissions={member.permissions} />
+              <time
+                dateTime={member.joinedAt}
+                className="ml-auto text-xs text-[#637571] dark:text-dark-text-secondary"
+              >
+                {t("team.joined", "Joined")}{" "}
+                {dayjs(member.joinedAt).format("MMM D, YYYY")}
+              </time>
+            </div>
+          </div>
+        )}
         tableLabel={t("team.tableLabel", "Workspace members")}
         emptyTitle={
           search || roleFilter !== "all"
@@ -363,7 +373,7 @@ function MemberIdentity({
       </Avatar>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <p className="truncate font-semibold text-[#203631] dark:text-dark-text-primary">
+          <p className="truncate max-md:whitespace-normal max-md:wrap-anywhere font-semibold text-[#203631] dark:text-dark-text-primary">
             {displayName}
           </p>
           {isCurrentUser && (
@@ -373,7 +383,7 @@ function MemberIdentity({
           )}
         </div>
         {member.name && (
-          <p className="truncate text-xs text-[#6f827e] dark:text-dark-text-secondary">
+          <p className="truncate max-md:whitespace-normal max-md:wrap-anywhere text-xs text-[#6f827e] dark:text-dark-text-secondary">
             {member.email}
           </p>
         )}

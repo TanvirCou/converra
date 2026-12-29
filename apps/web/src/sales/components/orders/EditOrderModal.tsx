@@ -1,3 +1,4 @@
+import { useCustomerWords } from "@/sales/business-type";
 import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "@/sales/compat/navigation";
 import { updateOrder } from "@/sales/api";
@@ -15,12 +16,19 @@ import {
   DollarSign,
   FileSpreadsheet,
 } from "lucide-react";
+import {
+  fromNeededDraft,
+  NeededFields,
+  toNeededDraft,
+} from "@/sales/components/orders/NeededAt";
+import { ProductThumb } from "@/sales/components/products/ProductThumb";
 
 export interface ProductOption {
   id: string;
   name: string;
   priceBdt: number | null;
   unit?: string | null;
+  imageUrl?: string | null;
 }
 
 export interface EditableOrder {
@@ -34,6 +42,7 @@ export interface EditableOrder {
   totalBdt?: number | null;
   /** Stays part of the total when the items are edited. */
   deliveryFeeBdt?: number;
+  neededAt: string | null;
   items: Array<{
     id?: string;
     productId?: string | null;
@@ -43,6 +52,7 @@ export interface EditableOrder {
     unitPriceBdt: number;
     /** Kept as they are, so the order can be repeated at today's price. */
     choices?: ItemChoice[];
+    note: string | null;
   }>;
 }
 
@@ -64,14 +74,17 @@ export default function EditOrderModal({
   canCancel,
   onSuccess,
 }: EditOrderModalProps) {
+  const say = useCustomerWords();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const pictures = new Map(products.map((p) => [p.id, p.imageUrl]));
 
   // Mode: "DIRECT" (Total Only / Imported without SKU breakdown) vs "ITEMIZED" (List of products)
   const [orderMode, setOrderMode] = useState<"DIRECT" | "ITEMIZED">("DIRECT");
   const [formDirectTotal, setFormDirectTotal] = useState("");
   const [formExtId, setFormExtId] = useState("");
   const [formDate, setFormDate] = useState("");
+  const [needed, setNeeded] = useState(() => toNeededDraft(null));
   const [formStatus, setFormStatus] = useState<OrderStatus>(OrderStatus.PENDING);
   const [formError, setFormError] = useState<string | null>(null);
   // The lines that were refused for lack of stock; saved again, they pass.
@@ -104,6 +117,7 @@ export default function EditOrderModal({
       quantity: number;
       unitPriceBdt: number;
       choices?: ItemChoice[];
+      note: string;
     }>
   >([]);
 
@@ -116,6 +130,7 @@ export default function EditOrderModal({
           : new Date().toISOString().split("T")[0]
       );
       setFormStatus(order.status || OrderStatus.PENDING);
+      setNeeded(toNeededDraft(order.neededAt));
       setFormError(null);
       setFieldErrors({});
 
@@ -129,6 +144,7 @@ export default function EditOrderModal({
             quantity: Number(it.quantity) || 1,
             unitPriceBdt: Number(it.unitPriceBdt) || 0,
             choices: it.choices,
+            note: it.note ?? "",
           }))
         );
         setFormDirectTotal(
@@ -145,7 +161,7 @@ export default function EditOrderModal({
             : "0"
         );
         setFormItems([
-          { productId: "", sourceProductName: "", quantity: 1, unitPriceBdt: 0 },
+          { productId: "", sourceProductName: "", quantity: 1, unitPriceBdt: 0, note: "" },
         ]);
       }
     }
@@ -197,11 +213,14 @@ export default function EditOrderModal({
     setFormItems(updated);
   };
 
+  const handleNoteChange = (index: number, note: string) =>
+    setFormItems((prev) => prev.map((it, i) => (i === index ? { ...it, note } : it)));
+
   const addItemRow = () => {
     clearFieldError("items");
     setFormItems((prev) => [
       ...prev,
-      { productId: "", sourceProductName: "", quantity: 1, unitPriceBdt: 0 },
+      { productId: "", sourceProductName: "", quantity: 1, unitPriceBdt: 0, note: "" },
     ]);
   };
 
@@ -231,7 +250,7 @@ export default function EditOrderModal({
     clearFieldError("directTotal");
     if (formItems.length === 0) {
       setFormItems([
-        { productId: "", sourceProductName: "", quantity: 1, unitPriceBdt: 0 },
+        { productId: "", sourceProductName: "", quantity: 1, unitPriceBdt: 0, note: "" },
       ]);
     }
   };
@@ -311,6 +330,7 @@ export default function EditOrderModal({
         externalOrderId: formExtId.trim(),
         orderedAt: formDate ? new Date(formDate).toISOString() : null,
         status: formStatus,
+        neededAt: fromNeededDraft(needed),
         isDirectTotal: isDirect,
         totalAmountBdt: isDirect ? parseFloat(formDirectTotal) || 0 : null,
         items: !isDirect
@@ -322,6 +342,7 @@ export default function EditOrderModal({
                 quantity: it.quantity,
                 unitPriceBdt: it.unitPriceBdt,
                 choices: it.choices,
+                note: it.note.trim() || null,
               }))
           : [],
       };
@@ -371,7 +392,7 @@ export default function EditOrderModal({
                 <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
                   <Building2 className="w-3 h-3 text-brand-600 dark:text-brand-300" />
                   <span>
-                    Client:{" "}
+                    {say("Client")}:{" "}
                     <strong className="text-slate-700 dark:text-slate-300">
                       {order.businessName}
                     </strong>
@@ -520,6 +541,13 @@ export default function EditOrderModal({
                 </p>
               )}
             </div>
+          </div>
+
+          <div>
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Needed on (empty: as soon as possible)
+            </p>
+            <NeededFields value={needed} onChange={setNeeded} />
           </div>
 
           {/* Mode Selector Tabs (Direct vs Itemized) */}
@@ -700,6 +728,10 @@ export default function EditOrderModal({
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
                         {/* Product select */}
                         <div className="sm:col-span-6">
+                          <div className="flex items-center gap-2">
+                          {pictures.get(item.productId) && (
+                            <ProductThumb url={pictures.get(item.productId)} className="size-8" />
+                          )}
                           <select
                             value={item.productId}
                             onChange={(e) => handleProductSelect(idx, e.target.value)}
@@ -714,6 +746,7 @@ export default function EditOrderModal({
                               </option>
                             ))}
                           </select>
+                          </div>
 
                           {/* Custom product description if needed */}
                           {!item.productId && (
@@ -777,6 +810,15 @@ export default function EditOrderModal({
                           </span>
                         </div>
                       </div>
+                      <input
+                        type="text"
+                        value={item.note}
+                        maxLength={300}
+                        placeholder="Note for this item (optional)"
+                        aria-label={`Note for ${item.sourceProductName || "item"}`}
+                        onChange={(e) => handleNoteChange(idx, e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      />
                     </div>
                   );
                 })}

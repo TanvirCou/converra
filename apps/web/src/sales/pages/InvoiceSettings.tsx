@@ -61,7 +61,8 @@ function DetailsForm({ saved }: { saved: InvoiceDetails }) {
       className="glass-card space-y-4 rounded-xl border p-5"
     >
       <p className="max-w-prose text-sm text-slate-500 dark:text-slate-400">
-        Printed on every invoice, including ones made earlier.
+        On every invoice, including ones made earlier. Your workspace logo goes
+        at the top. Change it under Settings, General.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-sm font-medium">

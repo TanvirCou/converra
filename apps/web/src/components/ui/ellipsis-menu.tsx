@@ -219,6 +219,8 @@ export function EllipsisMenu({
         '[role="menuitem"]:not([disabled])',
       );
       firstItem?.focus();
+      // Near the end of a scrolling list the menu can open below its edge.
+      menuRef.current?.scrollIntoView({ block: "nearest" });
     }
   }, [isOpen]);
 

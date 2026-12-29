@@ -16,6 +16,8 @@ export interface BusinessTypeProfile {
   /** The first one is what a new order starts with. */
   fulfilments: Fulfilment[];
   newCustomer: "business" | "person";
+  /** Its screens say "customer" where the others say "business". */
+  sellsToPeople: boolean;
   /** Product fields that make sense here. */
   options: boolean;
   wholesale: boolean;
@@ -34,19 +36,11 @@ const steps = (open: string[], delivered = "Delivered"): OrderStageInput[] => [
   { name: "Cancelled", status: "CANCELLED" },
 ];
 
-/** How each kind of business works. A workspace may change its steps later. */
+/**
+ * How each kind of business works, in the order the settings offer them. A
+ * workspace may change its steps later.
+ */
 export const BUSINESS_TYPES: Record<BusinessType, BusinessTypeProfile> = {
-  restaurant: {
-    label: "Restaurant",
-    description: "Menu with sizes and add-ons, tables, and a kitchen screen.",
-    catalog: "Menu",
-    board: "Kitchen",
-    fulfilments: ["delivery", "pickup", "dine_in"],
-    newCustomer: "person",
-    options: true,
-    wholesale: false,
-    steps: steps(["New", "Cooking", "Ready", "On the way"]),
-  },
   shop: {
     label: "Online shop",
     description: "Products with sizes and colours, packed and sent by courier.",
@@ -54,6 +48,7 @@ export const BUSINESS_TYPES: Record<BusinessType, BusinessTypeProfile> = {
     board: "Open orders",
     fulfilments: ["delivery", "pickup"],
     newCustomer: "person",
+    sellsToPeople: true,
     options: true,
     wholesale: false,
     steps: steps(["New", "Confirmed", "Packed", "With courier"]),
@@ -65,9 +60,23 @@ export const BUSINESS_TYPES: Record<BusinessType, BusinessTypeProfile> = {
     board: "Open orders",
     fulfilments: ["delivery", "pickup"],
     newCustomer: "business",
+    sellsToPeople: false,
     options: false,
     wholesale: true,
     steps: steps(["New", "Approved", "Loaded", "On the way"]),
+  },
+  restaurant: {
+    label: "Online food",
+    description:
+      "For home kitchens, bakeries and restaurants that take orders in chat.",
+    catalog: "Menu",
+    board: "Kitchen",
+    fulfilments: ["delivery", "pickup", "dine_in"],
+    newCustomer: "person",
+    sellsToPeople: true,
+    options: true,
+    wholesale: false,
+    steps: steps(["New", "Cooking", "Ready", "On the way"]),
   },
   general: {
     label: "Other business",
@@ -76,6 +85,7 @@ export const BUSINESS_TYPES: Record<BusinessType, BusinessTypeProfile> = {
     board: "Open orders",
     fulfilments: ["delivery", "pickup"],
     newCustomer: "person",
+    sellsToPeople: false,
     options: true,
     wholesale: true,
     steps: steps(["New", "Confirmed", "On the way"]),

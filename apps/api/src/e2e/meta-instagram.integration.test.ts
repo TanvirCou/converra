@@ -324,7 +324,8 @@ describe("Instagram (e2e)", () => {
               target: Record<string, string>,
               contactId: string,
               inboundMessageId: string,
-              reply: string,
+              part: { content: string },
+              index: number,
               db: unknown,
             ) => Promise<void>;
           }
@@ -337,7 +338,8 @@ describe("Instagram (e2e)", () => {
           },
           inbound.contact_id as string,
           inbound.id,
-          long,
+          { content: long },
+          0,
           tenantDb,
         );
         const parts = splitInstagramText(long);

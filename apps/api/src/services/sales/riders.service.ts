@@ -1,14 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
-import type {
-  Deliveries,
-  DeliveryStop,
-  OrderRider,
-  RiderDay,
-  RiderStatus,
+import {
+  byDue,
+  type Deliveries,
+  type DeliveryStop,
+  type OrderRider,
+  type RiderDay,
+  type RiderStatus,
 } from "@converra/shared";
 import { sql, type Transaction } from "kysely";
 import {
   DHAKA,
+  dueFirst,
   num,
   type SalesContext,
   type SalesDb,
@@ -67,6 +69,7 @@ async function readStops(
       "o.deliveryPhone",
       "o.deliveryAddress",
       "o.note",
+      "o.neededAt",
       "o.createdAt",
       "o.riderId",
       "o.riderStatus",
@@ -100,6 +103,7 @@ async function readStops(
             ]),
           ]),
     )
+    .orderBy(dueFirst)
     .orderBy("o.createdAt", "desc")
     .limit(LISTED)
     .execute();
@@ -112,6 +116,7 @@ async function readStops(
       "i.orderId",
       "i.quantity",
       "i.sourceProductName",
+      "i.note",
       "p.name",
     ])
     .where(
@@ -122,7 +127,7 @@ async function readStops(
     .orderBy("i.createdAt")
     .execute();
   const byOrder = Map.groupBy(items, (item) => item.orderId);
-  return orders.reverse().map((order) => {
+  const stops = orders.map((order) => {
     const address = order.deliveryAddress ?? order.address;
     const latitude = num(order.customLatitude) ?? num(order.latitude);
     const longitude = num(order.customLongitude) ?? num(order.longitude);
@@ -142,8 +147,10 @@ async function readStops(
         id: item.id,
         name: item.sourceProductName || item.name || "Item",
         quantity: Number(item.quantity),
+        note: item.note,
       })),
       note: order.note,
+      neededAt: order.neededAt,
       collectBdt: order.tracksPayment ? balanceOf(order).dueBdt : null,
       createdAt: order.createdAt.toISOString(),
       // Reopened after it was delivered, so it needs a rider again.
@@ -151,6 +158,7 @@ async function readStops(
       courierUnsure: order.courierRequestedAt !== null,
     };
   });
+  return stops.sort(byDue);
 }
 
 const heldCash = (db: SalesDb) =>

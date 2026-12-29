@@ -75,6 +75,7 @@ import {
   useTransferOwnership,
   useUpdateCompany,
 } from "../hooks/useTeam";
+import { IS_DEMO } from "../lib/demo";
 import { productAnalytics } from "../lib/product-analytics";
 import { cn } from "../lib/utils";
 import {
@@ -186,10 +187,11 @@ export function SettingsPage() {
     {
       id: "catalogs",
       labelKey: "settings.sections.catalogs",
-      label: "Product catalogs",
+      label: "WhatsApp catalog",
       group: "Inbox tools",
       icon: Package,
-      visible: can("can_manage_connections"),
+      // The demo has no WhatsApp catalog to show.
+      visible: can("can_manage_connections") && !IS_DEMO,
     },
     {
       id: "profile",
@@ -450,10 +452,10 @@ function SettingsSectionContent({
     case "catalogs":
       return (
         <Panel
-          title={t("settings.catalogsPanel.title", "Catalog library")}
+          title={t("settings.catalogsPanel.title", "Products from WhatsApp Business")}
           description={t(
             "settings.catalogsPanel.description",
-            "Sync WhatsApp Business catalogs and review the products available to your team.",
+            "The catalog of your WhatsApp Business app. When a customer sends a picture, the AI looks here for what is not under Sales → Products. Orders, prices and stock use Sales → Products.",
           )}
         >
           <CatalogManager />

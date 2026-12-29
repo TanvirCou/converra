@@ -183,6 +183,45 @@ export function BroadcastJobList({
       error={error}
       onRetry={() => void refetch()}
       getRowId={(job) => job.id}
+      renderCard={(job) => {
+        const isScheduled = job.status === "scheduled";
+        const waiting = job.progress.pending + job.progress.processing;
+        return (
+          <Link
+            to={getJobHref(job.id)}
+            className="block rounded-xl p-4 transition-colors active:bg-[#f4f9f8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600/40 dark:active:bg-dark-tertiary/45"
+          >
+            <span className="flex items-start justify-between gap-3">
+              <span className="min-w-0 break-words text-sm font-semibold text-[#203631] dark:text-dark-text-primary">
+                {job.name}
+              </span>
+              <span className="shrink-0">
+                <BroadcastStatusBadge status={job.status} />
+              </span>
+            </span>
+            <span className="mt-1 block text-xs text-[#637571] dark:text-dark-text-secondary">
+              {isScheduled ? "Sends" : "Started"}{" "}
+              {dayjs(job.scheduledAt).format("MMM D, YYYY [at] HH:mm")}
+            </span>
+            <span className="mt-3 flex justify-between gap-3 text-xs text-[#314641] dark:text-dark-text-primary">
+              <span className="min-w-0">{progressSummary(job)}</span>
+              {waiting > 0 && !isScheduled && (
+                <span className="shrink-0 tabular-nums text-[#637571] dark:text-dark-text-secondary">
+                  {waiting} waiting
+                </span>
+              )}
+            </span>
+            <BroadcastProgressBar
+              sent={job.progress.sent}
+              failed={job.progress.failed}
+              skipped={job.progress.skipped}
+              canceled={job.progress.canceled}
+              total={job.progress.total}
+              className="mt-1.5"
+            />
+          </Link>
+        );
+      }}
       tableLabel={t("broadcasts.campaignsTableLabel", "Broadcast campaigns")}
       toolbarLeading={
         <div className="flex min-w-0 items-center gap-2.5">

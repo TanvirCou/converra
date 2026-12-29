@@ -19,7 +19,7 @@ const parsePayload = (value) => {
     tag: value.tag.slice(0, 200),
     actionUrl: value.actionUrl,
     icon: isSafePath(value.icon) ? value.icon : "/apple-touch-icon.png",
-    badge: isSafePath(value.badge) ? value.badge : "/favicon-32x32.png",
+    badge: isSafePath(value.badge) ? value.badge : "/favicon-96x96.png",
   };
 };
 

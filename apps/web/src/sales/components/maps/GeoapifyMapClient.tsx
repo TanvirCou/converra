@@ -1,18 +1,7 @@
 import {
-  MapBusiness,
-  RestaurantProspect,
-  calculateGeoapifyRoute,
-  fetchLiveRestaurantProspects,
-} from "@/sales/api";
-import { restoreBusiness } from "@/sales/api";
-import {
   extractDistrictFromText,
   getDistrictCoordinates,
 } from "@converra/shared";
-import { loadMapLibre } from "@/sales/lib/maplibre";
-import { useRouter } from "@/sales/compat/navigation";
-import { createRouteLine, getRouteLines } from "@/sales/lib/route-line";
-import { useToast } from "@/sales/compat/toast";
 import {
   useCallback,
   useEffect,
@@ -21,20 +10,32 @@ import {
   useState,
   useTransition,
 } from "react";
+import {
+  calculateGeoapifyRoute,
+  fetchLiveRestaurantProspects,
+  MapBusiness,
+  RestaurantProspect,
+  restoreBusiness,
+} from "@/sales/api";
+import { useCustomerWords } from "@/sales/business-type";
+import { useRouter } from "@/sales/compat/navigation";
+import { useToast } from "@/sales/compat/toast";
+import { loadMapLibre } from "@/sales/lib/maplibre";
+import { createRouteLine, getRouteLines } from "@/sales/lib/route-line";
+import { leftView, useLiveRoute } from "@/sales/lib/use-live-route";
 import AddBusinessFromMapModal, {
   MapPointPreset,
 } from "./AddBusinessFromMapModal";
-import RestoreBusinessFromMapModal from "./RestoreBusinessFromMapModal";
 import BusinessMapFilters, {
   clientOrdersLabel,
   MapFiltersState,
   UnifiedMapPoint,
 } from "./BusinessMapFilters";
-import { buildMapPopup } from "./map-popup";
-import { leftView, useLiveRoute } from "@/sales/lib/use-live-route";
-import { RouteCard } from "./RouteCard";
 import { MapNotice } from "./MapNotice";
+import { buildMapPopup } from "./map-popup";
 import { mapTopInset, panToFit, routePadding } from "./map-view";
+import RestoreBusinessFromMapModal from "./RestoreBusinessFromMapModal";
+import { RouteCard } from "./RouteCard";
 
 declare global {
   interface Window {
@@ -80,6 +81,7 @@ export default function GeoapifyMapClient({
   canAddBusiness = true,
   canEditBusiness = true,
 }: GeoapifyMapProps) {
+  const say = useCustomerWords();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapCanvasRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
@@ -1155,9 +1157,9 @@ export default function GeoapifyMapClient({
       el.style.fontWeight = "bold";
       el.textContent = icon;
       el.title = isGreen
-        ? `${pt.name} (${clientOrdersLabel(pt)})`
+        ? `${pt.name} (${clientOrdersLabel(pt, say)})`
         : isGray
-          ? `${pt.name} (📁 Archived Client - ${pt.orderCount} Orders)`
+          ? `${pt.name} (📁 ${say("Archived Client")} - ${pt.orderCount} Orders)`
           : `${pt.name} (🔴 0 Orders - Lead)`;
 
       const popup = new window.maplibregl.Popup({
@@ -1178,6 +1180,7 @@ export default function GeoapifyMapClient({
 
       popup.setDOMContent(
         buildMapPopup(pt, {
+          say,
           canAddBusiness,
           canEditBusiness,
           onView: () => {
@@ -1303,7 +1306,7 @@ export default function GeoapifyMapClient({
         }
       }
     });
-  }, [mapLoaded, displayedPoints, focusId]);
+  }, [mapLoaded, displayedPoints, focusId, say]);
 
   // Focus on business selected from search dropdown & open its popup
   const handleSelectBusinessFromSearch = useCallback(
@@ -1643,7 +1646,7 @@ export default function GeoapifyMapClient({
           onClose={() => setAddFromMapPreset(null)}
           onSuccess={(name, newId, phone) => {
             setConversionSuccess(
-              `✅ "${name}" has been converted to client successfully!`,
+              `✅ "${name}" has been converted to ${say("client")} successfully!`,
             );
             // Remove from prospect leads
             setProspects((prev) =>

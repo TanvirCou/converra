@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { db } from "@converra/database";
-import { type StockInput, ROLE_PERMISSION_PRESETS } from "@converra/shared";
+import { ROLE_PERMISSION_PRESETS, type StockInput } from "@converra/shared";
 import { sql } from "kysely";
 import {
   clearTenantConnection,
@@ -20,7 +20,7 @@ import {
   updateOrder,
 } from "./orders.service.js";
 import {
-  getPaymentsOverview,
+  getPaymentsReceived,
   recordPayment,
   voidPayment,
 } from "./payments.service.js";
@@ -290,7 +290,9 @@ describe("stock and riders", () => {
       deliveredToday: 1,
       openCount: 0,
     });
-    expect((await getPaymentsOverview(ctx, "today")).withRidersBdt).toBe(400);
+    expect((await getPaymentsReceived(ctx, "today", 1)).withRidersBdt).toBe(
+      400,
+    );
 
     await expect(setRiderActive(ctx, rahim, false)).rejects.toThrow("holds");
     await expect(receiveRiderCash(ctx, rahim, 300)).rejects.toThrow(

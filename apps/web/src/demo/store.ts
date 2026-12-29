@@ -5,6 +5,7 @@ import {
   type DraftItem,
   type Fulfilment,
   type ItemChoice,
+  itemName,
   type MemberPermissions,
   type OrderStage,
   type PaymentMethod,
@@ -14,8 +15,15 @@ import {
   type SalesOrderStatusValue,
   type SalesSettings,
   type StockMovement,
+  shopDay,
+  shopTime,
 } from "@converra/shared";
+import { type DemoShop, demoShop } from "../lib/demo";
 import data from "./data.json";
+import { ONLINE_FOOD } from "./online-food";
+import { ONLINE_SHOP } from "./online-shop";
+import { productPicture, SHOP_LOGOS } from "./pictures";
+import { toSample } from "./sample-shop";
 
 /** A refusal the screens show as it is, like the API's own. */
 export class DemoError extends Error {
@@ -73,6 +81,7 @@ export interface Product {
   stockQty: number | null;
   stockSince: string | null;
   lowStockQty: number | null;
+  imageUrl: string | null;
   createdAt: string;
 }
 
@@ -83,6 +92,7 @@ export interface OrderLine {
   quantity: number;
   unitPriceBdt: number;
   choices: ItemChoice[];
+  note: string | null;
 }
 
 export interface Order {
@@ -103,6 +113,7 @@ export interface Order {
   deliveryAddress: string | null;
   deliveryFeeBdt: number;
   note: string | null;
+  neededAt: string | null;
   invoiceNumber: number | null;
   invoicedAt: string | null;
   riderId: string | null;
@@ -166,6 +177,7 @@ export interface Draft {
   items: DraftItem[];
   gaps: DraftGap[];
   note: string | null;
+  neededAt: string | null;
   paymentClaim: string | null;
   orderId: string | null;
   reason: string | null;
@@ -213,6 +225,8 @@ export interface ChatMessage {
   fromMe: boolean;
   userId: string | null;
   content: string;
+  /** A picture sent from here, as a data URL. */
+  imageUrl?: string;
   replyTo: string | null;
   isStarred: boolean;
   isDeleted: boolean;
@@ -279,6 +293,7 @@ const PRODUCT = {
   stockQty: null,
   stockSince: null,
   lowStockQty: null,
+  imageUrl: null,
 };
 export const ORDER = {
   contactId: null,
@@ -293,6 +308,7 @@ export const ORDER = {
   deliveryAddress: null,
   deliveryFeeBdt: 0,
   note: null,
+  neededAt: null,
   invoiceNumber: null,
   invoicedAt: null,
   riderId: null,
@@ -320,6 +336,7 @@ const DRAFT = {
   address: null,
   deliveryFeeBdt: null,
   note: null,
+  neededAt: null,
   paymentClaim: null,
   orderId: null,
   reason: null,
@@ -338,46 +355,98 @@ const CONTACT = {
 };
 
 type Loose = Record<string, unknown>;
-type LooseOrder = Loose & { id: string; items: number[][] };
+export type RawOrder = Loose & {
+  id: string;
+  /** Which product, how many, the price of one, and what was chosen. */
+  items: [number, number, number, ItemChoice[]?][];
+  riderId?: string;
+  stageId?: string;
+  codAmount?: number;
+  totalAmountBdt?: number;
+  deliveryFeeBdt?: number;
+};
 
-function load() {
-  const raw = data as unknown as {
-    recordedAt: string;
-    companyId: string;
-    sales: {
-      businesses: Loose[];
-      products: { id: string; name: string }[];
-      orders: LooseOrder[];
-      payments: Loose[];
-      riders: Loose[];
-      stages: OrderStage[];
-      movements: Loose[];
-      drafts: Loose[];
-      settings: SalesSettings;
-    };
-    contacts: Loose[];
-    messages: Loose[];
-    tags: Tag[];
-    company: Loose;
-    user: { id: string; name: string; email: string };
-    members: DemoMember[];
-    connections: (Loose & { id: string; name: string; phoneNumber: string })[];
-    accounts: (Loose & {
-      id: string;
-      displayName: string;
-      username: string | null;
-      channel: string;
+/** When something is needed: on a day from today, or in so many hours. */
+export type Needed = { days: number; time: string } | { hours: number };
+
+export interface RawData {
+  needed?: Record<string, Needed & { itemNote?: string }>;
+  draftNeeded?: Needed;
+  customerNote?: string;
+  recordedAt: string;
+  companyId: string;
+  sales: {
+    businesses: (Loose & { id: string; contactId?: string })[];
+    products: (Loose & { id: string; name: string })[];
+    orders: RawOrder[];
+    payments: (Loose & { orderId: string; amountBdt: number })[];
+    riders: (Loose & { id: string })[];
+    stages: OrderStage[];
+    movements: (Loose & {
+      productId: string;
+      kind: string;
+      quantity: number;
     })[];
-    capabilities: Record<string, unknown>;
-    auditActions: unknown[];
-    audit: (Loose & { action: string; createdAt: string })[];
-    billing: { subscription: Loose; usage: Loose; plans: Loose[] } & Loose;
-    slaPolicy: Loose & { id: string };
-    quickReplies: { id: string; title: string; shortcut: string }[];
-    autoReply: Loose;
-    site: Loose;
-    notificationPreferences: Loose;
+    drafts: (Loose & { contactId: string })[];
+    settings: Omit<SalesSettings, "aiPictures">;
   };
+  contacts: (Loose & { id: string; name: string; status: string })[];
+  messages: (Loose & {
+    contactId: string;
+    content: string;
+    fromMe?: boolean;
+  })[];
+  tags: Tag[];
+  company: Loose;
+  user: { id: string; name: string; email: string };
+  members: DemoMember[];
+  connections: (Loose & { id: string; name: string; phoneNumber: string })[];
+  accounts: (Loose & {
+    id: string;
+    displayName: string;
+    username: string | null;
+    channel: string;
+  })[];
+  capabilities: Record<string, unknown>;
+  auditActions: unknown[];
+  audit: (Loose & { action: string; createdAt: string })[];
+  billing: { subscription: Loose; usage: Loose; plans: Loose[] } & Loose;
+  slaPolicy: Loose & { id: string };
+  quickReplies: {
+    id: string;
+    title: string;
+    shortcut: string;
+    content: string;
+  }[];
+  autoReply: Loose;
+  site: Loose;
+  notificationPreferences: Loose;
+}
+
+/** The distributor's open orders for a set day. */
+const NEEDED: RawData["needed"] = {
+  "0fbdb3f8-353d-4ed5-b42d-ae4f1cd17fcb": { days: 1, time: "11:00" },
+  "4a642171-420c-4b6a-a937-7c77131f8838": { days: 2, time: "17:00" },
+};
+
+/** Always a little ahead of the visitor's own time. */
+function neededAt(needed: Needed | undefined): string | null {
+  if (!needed) return null;
+  if ("days" in needed) {
+    return `${shopDay(Date.now(), needed.days)}T${needed.time}`;
+  }
+  const half = 30 * 60_000;
+  const at = Math.ceil((Date.now() + needed.hours * 2 * half) / half) * half;
+  return shopTime(at);
+}
+
+const SAMPLES = { shop: ONLINE_SHOP, food: ONLINE_FOOD };
+
+export function load(shop: DemoShop) {
+  const recorded = data as unknown as RawData;
+  const raw =
+    shop === "distributor" ? recorded : toSample(recorded, SAMPLES[shop]);
+  const { needed = NEEDED, draftNeeded, customerNote } = raw;
   const { sales, contacts, messages, ...rest } = moveInTime(
     raw,
     Date.now() - Date.parse(raw.recordedAt),
@@ -387,6 +456,7 @@ function load() {
     ...rest,
     company: {
       ...rest.company,
+      logoUrl: SHOP_LOGOS[shop],
       permissions: resolvePermissions("owner"),
     } as Loose,
     members: rest.members.map((member) => ({
@@ -396,18 +466,28 @@ function load() {
     sales: {
       ...sales,
       businesses: sales.businesses.map((row) => ({ ...BUSINESS, ...row })),
-      products: products.map((row) => ({ ...PRODUCT, ...row })),
+      products: products.map((row) => ({
+        ...PRODUCT,
+        imageUrl: productPicture(row.name),
+        ...row,
+      })),
       orders: sales.orders.map((row) => ({
         ...ORDER,
         ...row,
+        neededAt: neededAt(needed?.[row.id]),
         items: row.items.map(
-          ([product, quantity, unitPriceBdt], line): OrderLine => ({
+          (
+            [product, quantity, unitPriceBdt, choices = []],
+            line,
+          ): OrderLine => ({
             id: `${row.id}-${line}`,
             productId: products[product]?.id ?? null,
-            name: products[product]?.name ?? null,
+            name:
+              products[product] && itemName(products[product].name, choices),
             quantity,
             unitPriceBdt,
-            choices: [],
+            choices,
+            note: line === 0 ? (needed?.[row.id]?.itemNote ?? null) : null,
           }),
         ),
       })),
@@ -425,7 +505,12 @@ function load() {
         createdBy: null,
         ...row,
       })),
-      drafts: sales.drafts.map((row) => ({ ...DRAFT, ...row })),
+      drafts: sales.drafts.map((row) => ({
+        ...DRAFT,
+        neededAt: neededAt(draftNeeded),
+        ...row,
+      })),
+      settings: { ...sales.settings, aiPictures: false },
       lastInvoice: 0,
     } as unknown as Sales,
     contacts: contacts.map((row) => ({
@@ -446,9 +531,9 @@ function load() {
     notes: [
       {
         id: "note-0",
-        contactId: contacts[0].id as string,
+        contactId: contacts[0].id,
         isShared: true,
-        content: "Prefers delivery before noon.",
+        content: customerNote ?? "Prefers delivery before noon.",
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       },
@@ -457,7 +542,8 @@ function load() {
 }
 
 /** Everything the demo knows. It lives in memory, so a reload starts over. */
-export const db = load();
+export const db = load(demoShop());
+export const shopName = String(db.company.name);
 
 export const me = db.user;
 export const memberName = (id: string | null) =>

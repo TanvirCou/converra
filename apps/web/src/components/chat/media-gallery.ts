@@ -3,6 +3,8 @@ export const MAX_MEDIA_GALLERY_ITEMS = 30;
 export interface PendingAttachment {
   file: File;
   type: "image" | "document";
+  /** What the caption starts with, such as a product and its price. */
+  caption?: string;
 }
 
 function fileIdentity(file: File): string {

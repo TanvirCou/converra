@@ -1,4 +1,10 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { db } from "@converra/database";
 import {
   GRANTABLE_PERMISSIONS,
@@ -774,9 +780,17 @@ describe("sales module", () => {
     expect(await status("getOrders")).toBe(403);
     expect(await status("getBusinesses", {})).toBe(403);
     expect(await status("createProduct", { name: "x" })).toBe(403);
+    // Allowed to look, so it answers that there is none.
+    expect(await status("getProductPicture", crypto.randomUUID())).toBe(404);
+
+    expect(await status("getInvoiceLogo")).toBe(403);
+    expect(await status("getOrderChat", order.id)).toBe(403);
+    expect(await status("getContactInvoices", crypto.randomUUID())).toBe(403);
 
     // Editing an order is no way around the permission to cancel it.
     await allow("can_view_orders", "can_edit_orders");
+    expect(await status("getProductPicture", crypto.randomUUID())).toBe(403);
+    expect(await status("getOrderChat", order.id)).toBe(200);
     expect(await status("updateOrder", edit)).toBe(200);
     expect(await status("updateOrder", { ...edit, status: "CANCELLED" })).toBe(
       403,
@@ -1155,12 +1169,13 @@ describe("orders the AI takes in a chat", () => {
       const ai = new AiOrchestratorService();
       const calls: { systemInstruction?: string; tools?: unknown[] }[] = [];
       let answer: object = {};
-      ai.setGeminiClient({
+      const model = {
         generateChatResponse: async (options: never) => {
           calls.push(options);
           return { text: "", ...answer };
         },
-      } as never);
+      } as never;
+      ai.setGeminiClient(model);
       const say = async (content: string, args?: object) => {
         // The model claims too much; the customer must not read that.
         answer = args
@@ -1187,6 +1202,183 @@ describe("orders the AI takes in a chat", () => {
           .orderBy("created_at", "desc")
           .execute();
         return sent[0]?.content ?? "";
+      };
+
+      /** The AI shows a product, once someone allowed it. */
+      const sendsPictures = async () => {
+        const stored = new Map<string, PutObjectCommand["input"]>();
+        let storageFails = false;
+        const storage = spyOn(S3Client.prototype, "send").mockImplementation(
+          (async (command: unknown) => {
+            if (command instanceof PutObjectCommand) {
+              if (storageFails) throw new Error("storage is down");
+              stored.set(String(command.input.Key), command.input);
+            }
+            if (command instanceof HeadObjectCommand) {
+              return stored.get(String(command.input.Key));
+            }
+            if (command instanceof GetObjectCommand) {
+              const body = stored.get(String(command.input.Key))?.Body;
+              return { Body: { transformToByteArray: async () => body } };
+            }
+            return {};
+          }) as never,
+        );
+        try {
+          const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70]);
+          const tea = await act(owner, "createProduct", {
+            name: "চা",
+            unit: "pack",
+            priceBdt: 210,
+            imageDataUrl: `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+          });
+          expect(tea.body.success).toBe(true);
+          const ask = async (text: string, numbers: number[]) => {
+            const before = new Date();
+            answer = {
+              text,
+              functionCalls: [
+                { name: "send_product_pictures", args: { products: numbers } },
+              ],
+            };
+            await ai.dispatchInboundMessage({
+              companyId: owner.companyId,
+              connectionId,
+              contactId,
+              contactJid: jid,
+              senderName: "Karim",
+              messageId: crypto.randomUUID(),
+              content: "chobi ta dekhan to vai",
+              isGroup: false,
+            });
+            return tenant
+              .selectFrom("messages")
+              .select(["content", "message_type", "media_url", "message_id"])
+              .where("contact_id", "=", contactId)
+              .where("created_at", ">=", before)
+              .orderBy("created_at")
+              .execute();
+          };
+
+          // Off until someone allows it, whatever the model asks for.
+          expect((await act(owner, "getSalesSettings")).body.aiPictures).toBe(
+            false,
+          );
+          const off = await ask("Dekhen", [1, 2]);
+          expect(off.map((m) => m.message_type)).toEqual(["text"]);
+          expect(calls.at(-1)?.systemInstruction).not.toContain("picture");
+          expect(JSON.stringify(calls.at(-1)?.tools)).not.toContain("picture");
+
+          await act(owner, "saveSalesSettings", { aiPictures: true });
+          const prompt = async () => {
+            const sent = await ask("", [1, 2, 99]);
+            return { sent, text: calls.at(-1)?.systemInstruction ?? "" };
+          };
+          const { sent, text } = await prompt();
+          // The list is by name: tea before honey.
+          expect(text).toContain("1. চা: ৳210 per pack; has a picture");
+          expect(text).toContain("2. মধু: ৳450\n");
+          expect(sent).toMatchObject([
+            {
+              message_type: "text",
+              content:
+                "Ji, chobi pathacchi.\nDukkhito, eitar chobi ekhon pathate parchi na: মধু.",
+              media_url: null,
+            },
+            { message_type: "image", content: "চা\n৳210 / pack" },
+          ]);
+
+          // The chat keeps its own copy, and the worker is told to send it.
+          const product = await tenant
+            .selectFrom("sales_products")
+            .select("image_key")
+            .where("name", "=", "চা")
+            .executeTakeFirstOrThrow();
+          expect(stored.size).toBe(2);
+          expect(sent[1]?.media_url).not.toContain(product.image_key ?? "?");
+          const { rows } = await sql<{ payload: Body }>`
+            SELECT to_jsonb(o) AS payload FROM ${sql.table(`${getSchemaName(owner.companyId)}.nats_outbox`)} o
+            ORDER BY created_at DESC LIMIT 1
+          `.execute(db);
+          const command = JSON.stringify(rows[0]?.payload);
+          expect(command).toContain(jid);
+          expect(command).toContain("image/jpeg");
+          expect(command).toContain(sent[1]?.message_id ?? "?");
+
+          // A picture from the customer is answered from the same list.
+          const before = new Date();
+          calls.length = 0;
+          answer = {
+            text: JSON.stringify({
+              isPaymentReceipt: false,
+              productFeatures: {
+                names: ["tea", "cha", "চা"],
+                ocrText: "",
+                description: "A pack of tea",
+              },
+              confidence: 0.9,
+            }),
+          };
+          const read = answer;
+          const photo = Buffer.concat([jpeg, Buffer.alloc(200, 1)]);
+          ai.setGeminiClient({
+            generateChatResponse: async (options: never) => {
+              calls.push(options);
+              return calls.length === 1
+                ? read
+                : { text: "Ji, eta amader চা, 210 taka." };
+            },
+          } as never);
+          await ai.dispatchInboundMessage({
+            companyId: owner.companyId,
+            connectionId,
+            contactId,
+            contactJid: jid,
+            senderName: "Karim",
+            messageId: crypto.randomUUID(),
+            content: "eta ki ache apnader?",
+            mediaUrl: `data:image/jpeg;base64,${photo.toString("base64")}`,
+            messageType: "image",
+            isGroup: false,
+          });
+          expect(calls).toHaveLength(2);
+          const asked = calls[1] as unknown as {
+            systemInstruction: string;
+            messages: { content: string; media?: { base64Data: string } }[];
+          };
+          expect(asked.systemInstruction).toContain("1. চা: ৳210 per pack");
+          expect(asked.systemInstruction).toContain("A pack of tea");
+          // Our own picture of the tea, and then the customer's.
+          expect(
+            asked.messages.filter((m) => m.media).map((m) => m.media),
+          ).toEqual([
+            { mimeType: "image/jpeg", base64Data: jpeg.toString("base64") },
+            { mimeType: "image/jpeg", base64Data: photo.toString("base64") },
+          ] as never);
+          expect(asked.messages.at(-1)?.content).toBe("eta ki ache apnader?");
+          const replied = await tenant
+            .selectFrom("messages")
+            .select("content")
+            .where("contact_id", "=", contactId)
+            .where("created_at", ">=", before)
+            .execute();
+          expect(replied).toEqual([
+            { content: "Ji, eta amader চা, 210 taka." },
+          ]);
+          ai.setGeminiClient(model);
+
+          // Storage that fails must not promise a picture, or stay silent.
+          storageFails = true;
+          expect(await ask("Ei nin", [1])).toMatchObject([
+            {
+              message_type: "text",
+              content:
+                "Ei nin\nDukkhito, eitar chobi ekhon pathate parchi na: চা.",
+            },
+          ]);
+        } finally {
+          storage.mockRestore();
+        }
       };
 
       const first = await say("vai duita modhu lagbe", {
@@ -1227,6 +1419,8 @@ describe("orders the AI takes in a chat", () => {
       expect(calls.at(-1)?.systemInstruction).toContain(
         `(order ${approved.body.orderNumber}). Do not save it again`,
       );
+
+      await sendsPictures();
 
       // Turned off, the AI only talks.
       await act(owner, "saveSalesSettings", { aiOrders: false });

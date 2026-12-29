@@ -4,6 +4,7 @@ import {
   type ChatOrderInput,
   type OrderDraft,
   ROLE_PERMISSION_PRESETS,
+  shopDay,
 } from "@converra/shared";
 import { sql } from "kysely";
 import {
@@ -25,8 +26,14 @@ import {
   rejectOrderDraft,
   saveOrderDraft,
 } from "./order-drafts.service.js";
-import { getOrder } from "./orders.service.js";
+import {
+  getOrder,
+  getOrderBoard,
+  getOrders,
+  updateOrder,
+} from "./orders.service.js";
 import { getProducts } from "./products.service.js";
+import { getDeliveries } from "./riders.service.js";
 
 const integrationTest =
   process.env.RUN_DB_INTEGRATION === "1" ? test : test.skip;
@@ -261,6 +268,69 @@ describe("orders the AI takes down", () => {
     expect(await draftOf(id)).toBeNull();
     const more = [{ product: rice, quantity: 5, choices: [] }];
     expect((await save(id, { items: more })).status).toBe("saved");
+  });
+
+  integrationTest("keeps when it is needed and each wish", async () => {
+    const today = shopDay();
+    const friday = `${shopDay(Date.now(), 3)}T17:00`;
+    const id = await contact("Rafi", "01711000099");
+    const items = [
+      { product: rice, quantity: 1, choices: [], note: "Less salt" },
+      { product: rice, quantity: 1, choices: [] },
+    ];
+    const address = "House 1, Mirpur";
+    const phone = "01711000099";
+    await save(id, { items, address, phone, neededAt: friday });
+    // A later message without a day leaves it, and the same is no change.
+    expect((await save(id, { items })).status).toBe("unchanged");
+    const draft = await draftOf(id);
+    expect(draft.neededAt).toBe(friday);
+    expect(draft.items.map((item) => item.note)).toEqual([
+      "Less salt",
+      undefined,
+    ]);
+    expect((await save(id, { items: [items[1], items[1]] })).status).toBe(
+      "saved",
+    );
+    await save(id, { items, neededAt: null });
+    expect((await draftOf(id)).neededAt).toBeNull();
+    await save(id, { items, neededAt: friday });
+
+    const { orderId } = await createChatOrder(
+      ctx,
+      approval(await draftOf(id), { neededAt: friday }),
+    );
+    // The same words for another day are a new order, not a repetition.
+    expect((await save(id, { items, neededAt: friday })).status).toBe(
+      "handled",
+    );
+    expect((await save(id, { items, neededAt: today })).status).toBe("saved");
+
+    const shown = {
+      neededAt: friday,
+      items: [{ note: "Less salt" }, { note: null }],
+    };
+    const seen = async () =>
+      (await getOrderBoard(ctx)).orders.find((o) => o.id === orderId);
+    expect(await seen()).toMatchObject(shown);
+    // What can wait comes last, however new it is.
+    expect((await getOrderBoard(ctx)).orders.at(-1)?.id).toBe(orderId);
+    expect((await getDeliveries(ctx)).orders.at(-1)).toMatchObject({
+      id: orderId,
+      ...shown,
+    });
+    expect((await getOrders(ctx)).find((o) => o.id === orderId)).toMatchObject(
+      shown,
+    );
+
+    const lines = (await getOrder(ctx, orderId))?.items ?? [];
+    await updateOrder(ctx, { id: orderId, items: lines });
+    expect(await seen()).toMatchObject(shown);
+    await updateOrder(ctx, { id: orderId, items: lines, neededAt: today });
+    expect((await seen())?.neededAt).toBe(today);
+    expect((await getOrderBoard(ctx)).orders[0].id).toBe(orderId);
+    await updateOrder(ctx, { id: orderId, items: lines, neededAt: null });
+    expect((await seen())?.neededAt).toBeNull();
   });
 
   integrationTest("refuses an approval of what changed since", async () => {

@@ -4,6 +4,8 @@ interface PaginationProps {
   totalItems: number;
   pageSize: number;
   onPageChange: (page: number) => void;
+  /** The frame around it; a list inside a card needs none. */
+  frame?: string;
 }
 
 export function Pagination({
@@ -12,6 +14,7 @@ export function Pagination({
   totalItems,
   pageSize,
   onPageChange,
+  frame = "px-4 py-3 glass-card border rounded-xl",
 }: PaginationProps) {
   if (totalItems === 0) return null;
 
@@ -41,7 +44,7 @@ export function Pagination({
   };
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 glass-card border rounded-xl text-xs sm:text-sm">
+    <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm ${frame}`}>
       <div className="text-slate-500 dark:text-slate-400 text-center sm:text-left">
         Showing <span className="font-semibold text-slate-800 dark:text-slate-200">{startItem}</span> to{" "}
         <span className="font-semibold text-slate-800 dark:text-slate-200">{endItem}</span> of{" "}
@@ -63,6 +66,7 @@ export function Pagination({
           typeof p === "number" ? (
             <button
               key={idx}
+              aria-current={p === currentPage ? "page" : undefined}
               onClick={() => onPageChange(p)}
               className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold cursor-pointer transition-colors duration-150 ${
                 p === currentPage

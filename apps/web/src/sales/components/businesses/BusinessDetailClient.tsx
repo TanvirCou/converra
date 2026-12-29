@@ -1,3 +1,4 @@
+import { useCustomerWords } from "@/sales/business-type";
 import type { CustomerType, OrderBalance, OrderStage } from "@converra/shared";
 import { BalanceLabel } from "@/sales/components/payments/BalanceLabel";
 import { PaymentDialog } from "@/sales/components/payments/PaymentDialog";
@@ -73,6 +74,7 @@ export default function BusinessDetailClient({
   business,
   userPermissions,
 }: BusinessDetailClientProps) {
+  const say = useCustomerWords();
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const dueBdt =
@@ -133,7 +135,7 @@ export default function BusinessDetailClient({
           href="/dashboard/businesses"
           className="text-xs md:text-sm font-medium text-brand-700 dark:text-brand-400 hover:text-brand-700 dark:hover:text-brand-300 transition-colors inline-flex items-center gap-1"
         >
-          ← Back to Businesses
+          ← Back to {say("Businesses")}
         </Link>
       </div>
 
@@ -209,7 +211,7 @@ export default function BusinessDetailClient({
                 onClick={handleRestore}
                 disabled={isPending}
                 className="w-full sm:w-auto justify-center inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2.5 brand-fill text-white rounded-xl text-xs sm:text-sm font-semibold shadow-md shadow-brand-600/25 transition-all active:scale-95 cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                title="Restore this business to active directory to record orders"
+                title={say("Restore this business to active directory to record orders")}
               >
                 <RotateCcw className={`w-4 h-4 shrink-0 ${isPending ? "animate-spin" : ""}`} />
                 <span>Restore Account</span>
@@ -274,7 +276,7 @@ export default function BusinessDetailClient({
                   {!hasCoordinates && (
                     <div className="mt-1 p-2 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200/60 dark:border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Note: This business has no GPS coordinates yet.</span>
+                      <span>{say("Note: This business has no GPS coordinates yet.")}</span>
                     </div>
                   )}
                 </div>
@@ -335,7 +337,7 @@ export default function BusinessDetailClient({
               <div className="flex items-center gap-2 mt-1">
                 <span className="w-3 h-3 rounded-full bg-brand-500 shadow-[0_0_8px_rgba(70,157,137,0.6)] shrink-0" />
                 <span className="font-bold text-sm text-brand-700 dark:text-brand-400">
-                  GREEN (Active Client)
+                  GREEN ({say("Active Client")})
                 </span>
               </div>
             ) : (
@@ -508,7 +510,7 @@ export default function BusinessDetailClient({
               {business.orders.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center py-10 text-slate-400 dark:text-slate-500 font-medium">
-                    No orders recorded for this business yet.
+                    {say("No orders recorded for this business yet.")}
                   </td>
                 </tr>
               ) : (
@@ -568,7 +570,7 @@ export default function BusinessDetailClient({
         <div className="block md:hidden space-y-3">
           {business.orders.length === 0 ? (
             <div className="p-8 text-center text-slate-400 dark:text-slate-500 font-medium glass-card rounded-xl border text-sm">
-              No orders recorded for this business yet.
+              {say("No orders recorded for this business yet.")}
             </div>
           ) : (
             business.orders.map((o) => (

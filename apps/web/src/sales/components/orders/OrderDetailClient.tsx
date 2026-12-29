@@ -1,3 +1,4 @@
+import { useCustomerWords } from "@/sales/business-type";
 import { useState, useTransition } from "react";
 import { OpenStreetMapLogo } from "@/sales/components/ui/MapLogos";
 import { PhoneLink } from "@/sales/components/ui/PhoneLink";
@@ -19,10 +20,11 @@ import {
 } from "lucide-react";
 
 import { OrderStatus } from "@/sales/api";
-import { type Fulfilment, invoiceLabel, type ItemChoice, type OrderBalance, type OrderCourier, type OrderPayment, type OrderRider, type OrderStage } from "@converra/shared";
+import { type Fulfilment, invoiceLabel, type ItemChoice, neededText, type OrderBalance, type OrderCourier, type OrderPayment, type OrderRider, type OrderStage } from "@converra/shared";
 import { OrderPayments } from "../payments/OrderPayments";
 import { OrderCourierPanel } from "./OrderCourierPanel";
 import { OrderRiderPanel } from "./OrderRiderPanel";
+import { NeededAt } from "./NeededAt";
 import { OrderStageSelect } from "./OrderStage";
 
 interface OrderItemData {
@@ -35,6 +37,7 @@ interface OrderItemData {
   unitPriceBdt: number;
   lineTotal: number;
   choices?: ItemChoice[];
+  note: string | null;
 }
 
 interface OrderDetailData {
@@ -65,6 +68,7 @@ interface OrderDetailData {
   deliveryAddress: string | null;
   deliveryFeeBdt: number;
   note: string | null;
+  neededAt: string | null;
   rider: OrderRider | null;
   courier: OrderCourier | null;
   source: string | null;
@@ -85,6 +89,7 @@ export default function OrderDetailClient({
   products?: ProductOption[];
   userPermissions: SalesPermissions;
 }) {
+  const say = useCustomerWords();
   const router = useRouter();
   const canUpdateOrder = hasPermission(userPermissions, "canUpdateOrder");
   const canCancelOrder = hasPermission(userPermissions, "canCancelOrder");
@@ -207,7 +212,7 @@ export default function OrderDetailClient({
 
             {/* Clean Subtitle with Category and District */}
             <p className="text-slate-500 dark:text-slate-400 mt-2 text-sm flex flex-wrap items-center gap-1.5">
-              <span>Client:</span>
+              <span>{say("Client")}:</span>
               <Link
                 href={`/dashboard/businesses/${order.business.id}`}
                 className="font-semibold text-brand-700 dark:text-brand-400 hover:underline inline-flex items-center gap-1"
@@ -300,6 +305,13 @@ export default function OrderDetailClient({
                 ? new Date(order.orderedAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
                 : "—"}
             </p>
+            {order.neededAt && (isPendingOrder ? (
+              <div className="mt-1 flex items-center gap-1.5 text-sm">
+                Needed <NeededAt neededAt={order.neededAt} />
+              </div>
+            ) : (
+              <p className="mt-1 text-sm">Needed {neededText(order.neededAt)}</p>
+            ))}
           </div>
 
           <div>
@@ -314,7 +326,7 @@ export default function OrderDetailClient({
           <div>
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
               <Phone className="w-3.5 h-3.5 text-brand-600 dark:text-brand-300" />
-              <span>Client Phone</span>
+              <span>{say("Client Phone")}</span>
             </span>
             <p className="font-semibold text-slate-800 dark:text-slate-200 mt-1 text-sm font-mono">
               {order.deliveryPhone || order.business.phoneRaw ? (
@@ -413,6 +425,11 @@ export default function OrderDetailClient({
                     <tr key={item.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors">
                       <td className="px-5 py-4 font-semibold text-slate-900 dark:text-slate-100">
                         {item.sourceProductName || item.productName || "Item"}
+                        {item.note && (
+                          <span className="block text-sm font-medium text-amber-800 dark:text-amber-300">
+                            {item.note}
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-4 whitespace-nowrap">
                         <code className="text-xs font-mono text-brand-700 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 px-2.5 py-1 rounded-md border border-brand-100 dark:border-brand-500/20">
@@ -464,6 +481,11 @@ export default function OrderDetailClient({
                   <div className="flex items-start justify-between gap-2">
                     <div className="font-semibold text-sm text-slate-900 dark:text-slate-100">
                       {item.sourceProductName || item.productName || "Item"}
+                        {item.note && (
+                          <span className="block text-sm font-medium text-amber-800 dark:text-amber-300">
+                            {item.note}
+                          </span>
+                        )}
                     </div>
                     {item.productSku && (
                       <code className="shrink-0 text-[11px] font-mono text-brand-700 dark:text-brand-400 bg-brand-50 dark:bg-brand-500/10 px-2 py-0.5 rounded-md border border-brand-100 dark:border-brand-500/20">
@@ -551,7 +573,7 @@ export default function OrderDetailClient({
             </div>
 
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5 leading-relaxed">
-              This will update the order status to <strong>CANCELLED</strong>. Historical records will be retained, and the client will remain on the sales map.
+              This will update the order status to <strong>CANCELLED</strong>. Historical records will be retained, and the {say("client")} will remain on the sales map.
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -600,7 +622,7 @@ export default function OrderDetailClient({
                 <span>Action Cannot Be Undone</span>
               </div>
               <p>
-                This will permanently delete this order and all associated line items from the database. If this was the client's only recorded order, the client's pin on the sales map will return to <strong>RED</strong>.
+                This will permanently delete this order and all associated line items from the database. {say("If this was the client's only recorded order, the client's pin on the sales map will return to")} <strong>RED</strong>.
               </p>
             </div>
 
@@ -640,6 +662,7 @@ export default function OrderDetailClient({
           status: order.status,
           source: order.source,
           totalBdt: order.totalBdt,
+          neededAt: order.neededAt,
           items: order.items,
         }}
         products={products}

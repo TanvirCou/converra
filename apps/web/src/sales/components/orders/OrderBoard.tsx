@@ -1,7 +1,9 @@
 import {
   type BoardOrder,
+  byDue,
   FULFILMENT_LABELS,
   type Fulfilment,
+  isForLater,
   type OrderBoard as OrderBoardData,
   type OrderStage,
 } from "@converra/shared";
@@ -33,6 +35,7 @@ import { setOrderStage } from "@/sales/api";
 import { salesPath } from "@/sales/compat/paths";
 import { BalanceLabel, balanceText } from "../payments/BalanceLabel";
 import { PaymentDialog } from "../payments/PaymentDialog";
+import { NeededAt } from "./NeededAt";
 import { riderText } from "./RiderSelect";
 
 /** Steps for deliveries do not apply to an order eaten here or picked up. */
@@ -113,8 +116,14 @@ export function OrderBoard({
   };
   const stageOf = (order: BoardOrder) =>
     stages.find((stage) => stage.id === moves[order.id]) ?? order.stage;
-  // The one waiting longest comes first.
-  const orders = [...board.orders].reverse();
+  const orders = [...board.orders].sort(byDue);
+  // Nobody has started on these, and they are for another day.
+  const later = orders.filter(
+    (order) =>
+      order.neededAt !== null &&
+      isForLater(order.neededAt, now) &&
+      stageOf(order)?.id === open[0]?.id,
+  );
   const dragged = orders.find((order) => order.id === draggedId);
   const nameOf = (id: unknown) => {
     const order = orders.find((entry) => entry.id === id);
@@ -160,6 +169,23 @@ export function OrderBoard({
     onDragCancel: ({ active }) => `${nameOf(active.id)} was put back.`,
   };
 
+  const ticket = (order: BoardOrder) => (
+    <Ticket
+      key={order.id}
+      order={order}
+      next={
+        canMove
+          ? nextStage(stages, stageOf(order), order.fulfilment)
+          : undefined
+      }
+      onMove={(next) => void move(order.id, next)}
+      busy={order.id in moves}
+      canMove={canMove}
+      canTakePayment={canTakePayment}
+      now={now}
+    />
+  );
+
   return (
     <DndContext
       sensors={sensors}
@@ -172,15 +198,15 @@ export function OrderBoard({
       <div className="space-y-3">
         {board.total > orders.length && (
           <p className="text-sm text-slate-600 dark:text-slate-300">
-            Showing the newest {orders.length} of{" "}
-            {board.total.toLocaleString("en-US")} open orders. The rest are in
-            the order list.
+            Showing {orders.length} of {board.total.toLocaleString("en-US")}{" "}
+            open orders, those due first. The rest are in the order list.
           </p>
         )}
         <div className="flex flex-col gap-4 md:flex-row md:items-stretch md:overflow-x-auto md:pb-3">
           {open.map((stage) => {
             const here = orders.filter(
-              (order) => stageOf(order)?.id === stage.id,
+              (order) =>
+                stageOf(order)?.id === stage.id && !later.includes(order),
             );
             return (
               <Column
@@ -194,29 +220,34 @@ export function OrderBoard({
                     No orders here.
                   </p>
                 ) : (
-                  <ul className="space-y-3">
-                    {here.map((order) => (
-                      <Ticket
-                        key={order.id}
-                        order={order}
-                        next={
-                          canMove
-                            ? nextStage(stages, stage, order.fulfilment)
-                            : undefined
-                        }
-                        onMove={(next) => void move(order.id, next)}
-                        busy={order.id in moves}
-                        canMove={canMove}
-                        canTakePayment={canTakePayment}
-                        now={now}
-                      />
-                    ))}
-                  </ul>
+                  <ul className="space-y-3">{here.map(ticket)}</ul>
                 )}
               </Column>
             );
           })}
         </div>
+        {later.length > 0 && (
+          <section
+            aria-label="Later"
+            className="space-y-3 rounded-xl border glass-card p-3"
+          >
+            <div className="px-1">
+              <h2 className="flex items-center justify-between text-sm font-semibold">
+                Later
+                <span className="tabular-nums text-slate-500 dark:text-slate-400">
+                  {later.length}
+                </span>
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                For another day. They move up to {open[0]?.name} by themselves
+                on that day.
+              </p>
+            </div>
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {later.map(ticket)}
+            </ul>
+          </section>
+        )}
       </div>
       {createPortal(
         <>
@@ -325,18 +356,28 @@ function TicketDetails({ order, now }: { order: BoardOrder; now: number }) {
               : order.fulfilment && FULFILMENT_LABELS[order.fulfilment]}
           </p>
         </div>
-        <time
-          dateTime={order.createdAt}
-          className="shrink-0 text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300"
-        >
-          {waiting(order.createdAt, now)}
-        </time>
+        {!order.neededAt && (
+          <time
+            dateTime={order.createdAt}
+            className="shrink-0 text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300"
+          >
+            {waiting(order.createdAt, now)}
+          </time>
+        )}
       </div>
+      <NeededAt neededAt={order.neededAt} now={now} />
       <ul className="space-y-1 text-sm">
         {order.items.map((item) => (
           <li key={item.id} className="flex gap-2">
             <span className="font-semibold tabular-nums">{item.quantity}x</span>
-            <span className="min-w-0 break-words">{item.name}</span>
+            <span className="min-w-0 break-words">
+              {item.name}
+              {item.note && (
+                <span className="block font-medium text-amber-800 dark:text-amber-300">
+                  {item.note}
+                </span>
+              )}
+            </span>
           </li>
         ))}
       </ul>

@@ -1,4 +1,3 @@
-import { useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Check,
@@ -11,22 +10,24 @@ import {
   Tag,
   X,
 } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 import { useParams } from "react-router";
+import { useCustomerWords } from "@/sales/business-type";
 import Link from "@/sales/compat/link";
 import {
   GoogleMapLogo,
   OpenStreetMapLogo,
 } from "@/sales/components/ui/MapLogos";
+import {
+  clearRecentSearches,
+  getRecentSearches,
+} from "@/sales/lib/recent-map-searches";
 import type {
   FilterProps,
   MapFiltersState,
   UnifiedMapPoint,
 } from "./BusinessMapFilters";
 import { MapSearchResult } from "./MapSearchResult";
-import {
-  clearRecentSearches,
-  getRecentSearches,
-} from "@/sales/lib/recent-map-searches";
 
 interface MobileMapSearchProps
   extends Pick<
@@ -185,6 +186,7 @@ export function MobileMapSearch({
   onClear,
   onReset,
 }: MobileMapSearchProps) {
+  const say = useCustomerWords();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -224,7 +226,7 @@ export function MobileMapSearch({
   }[] = [
     {
       value: "GREEN",
-      label: "Clients",
+      label: say("Clients"),
       dot: "bg-brand-500",
       count: stats.green,
     },

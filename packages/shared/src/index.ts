@@ -10,8 +10,10 @@ export * from "./types/group";
 export * from "./types/sla-policy";
 export * from "./types/sales";
 export * from "./business-types";
+export * from "./needed-at";
 export * from "./order-drafts";
 export * from "./payments";
+export * from "./product-text";
 export * from "./stock";
 
 // Bangladesh district lookup

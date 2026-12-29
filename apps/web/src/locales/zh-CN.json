@@ -271,6 +271,8 @@
     "pickFutureTime": "请选择至少一分钟之后的时间",
     "pinnedLabel": "已置顶",
     "pressEscToCancel": "按 ESC 取消",
+    "product": "商品",
+    "invoice": "发票",
     "quickReactions": "快捷表情",
     "receivedOn": "接收于 {{account}}",
     "reopen": "重新打开",
@@ -483,7 +485,7 @@
       "aiAgent": "AI 智能体与知识库",
       "quickReplies": "快捷回复",
       "labels": "WhatsApp 标签",
-      "catalogs": "商品目录",
+      "catalogs": "WhatsApp 目录",
       "profile": "个人资料与安全",
       "notifications": "通知",
       "appearance": "外观与语言",
@@ -510,8 +512,8 @@
       "description": "将 WhatsApp Business 标签映射到工作区标签，统一管理联系人。"
     },
     "catalogsPanel": {
-      "title": "目录库",
-      "description": "同步 WhatsApp Business 目录，查看团队可用的商品。"
+      "title": "来自 WhatsApp Business 的商品",
+      "description": "您的 WhatsApp Business 应用中的目录。客户发送图片时，AI 会在这里查找“销售 → 商品”中没有的商品。订单、价格和库存使用“销售 → 商品”。"
     },
     "privacyPanel": {
       "title": "产品分析",

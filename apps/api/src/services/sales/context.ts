@@ -76,6 +76,19 @@ export function normalizePhone(raw: string | null | undefined): string {
     : digits;
 }
 
+/**
+ * For orders as `o`: due by the end of today first, then those without a time,
+ * then those for another day. A limited list so leaves out what can wait.
+ */
+export const dueFirst = sql`
+  CASE
+    WHEN o.needed_at IS NULL THEN 1
+    WHEN left(o.needed_at, 10)
+      <= to_char(now() AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') THEN 0
+    ELSE 2
+  END
+`;
+
 export const DHAKA = "Asia/Dhaka";
 
 /**

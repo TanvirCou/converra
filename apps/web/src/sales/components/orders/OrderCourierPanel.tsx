@@ -23,6 +23,7 @@ interface CourierOrder {
   deliveryPhone: string | null;
   deliveryAddress: string | null;
   note: string | null;
+  neededAt: string | null;
   totalBdt: number | null;
   balance: OrderBalance;
   rider: OrderRider | null;
@@ -56,6 +57,7 @@ export function OrderCourierPanel({
     phone: order.deliveryPhone ?? order.business.phoneRaw,
     address: order.deliveryAddress ?? order.business.address,
     note: order.note,
+    neededAt: order.neededAt,
     collectBdt: isTracked ? order.balance.dueBdt : null,
   };
   return (

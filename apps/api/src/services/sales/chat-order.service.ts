@@ -330,6 +330,7 @@ export async function createChatOrder(
         deliveryAddress: address,
         deliveryFeeBdt: fee,
         note: text(input.note),
+        neededAt: input.neededAt ?? null,
         totalAmountBdt: total,
         tracksPayment: true,
         createdBy: ctx.userId,

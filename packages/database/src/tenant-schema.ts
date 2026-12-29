@@ -12,6 +12,9 @@ import { ensureOrderFlowSchema } from "./order-flow-schema.js";
 import { ensureOrderDraftSchema } from "./order-draft-schema.js";
 import { ensureStockRiderSchema } from "./stock-rider-schema.js";
 import { ensureCourierBookingSchema } from "./courier-booking-schema.js";
+import { ensureAiPicturesSchema } from "./ai-pictures-schema.js";
+import { ensureNeededAtSchema } from "./needed-at-schema.js";
+import { ensureProductImageSchema } from "./product-image-schema.js";
 import { ensurePaymentSchema } from "./payment-schema.js";
 import { ensureSalesSchema } from "./sales-schema.js";
 import {
@@ -81,6 +84,7 @@ export const TENANT_SCHEMA_CONTRACT = {
     "stock_qty",
     "stock_since",
     "low_stock_qty",
+    "image_key",
     "is_active",
     "created_at",
     "updated_at",
@@ -120,6 +124,7 @@ export const TENANT_SCHEMA_CONTRACT = {
     "tracks_payment",
     "invoice_number",
     "invoiced_at",
+    "needed_at",
   ],
   sales_order_stages: [
     "id",
@@ -137,6 +142,7 @@ export const TENANT_SCHEMA_CONTRACT = {
     "quantity",
     "unit_price_bdt",
     "choices",
+    "note",
     "created_at",
   ],
   sales_courier_configs: [
@@ -172,6 +178,7 @@ export const TENANT_SCHEMA_CONTRACT = {
     "invoice_note",
     "last_invoice_number",
     "ai_orders",
+    "ai_pictures",
     "updated_at",
   ],
   sales_order_drafts: [
@@ -195,6 +202,7 @@ export const TENANT_SCHEMA_CONTRACT = {
     "decided_at",
     "created_at",
     "updated_at",
+    "needed_at",
   ],
   sales_payments: [
     "id",
@@ -1629,6 +1637,9 @@ export async function reconcileTenantSchema<Database>(
   await ensureOrderDraftSchema(db, schemaName);
   await ensureStockRiderSchema(db, schemaName);
   await ensureCourierBookingSchema(db, schemaName);
+  await ensureProductImageSchema(db, schemaName);
+  await ensureAiPicturesSchema(db, schemaName);
+  await ensureNeededAtSchema(db, schemaName);
 
   await sql`
     CREATE TABLE IF NOT EXISTS ${table("whatsapp_connection_sessions")} (

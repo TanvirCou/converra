@@ -344,7 +344,7 @@ export function StartBanner() {
             </h2>
             <p className="mt-3 max-w-xl text-lg text-brand-100">
               {IS_DEMO
-                ? "The demo is the whole app with a sample shop inside. Click anything: it all starts over when you refresh."
+                ? "The demo is the whole app, with an online shop, a distributor and a home kitchen to look around in. Click anything: it all starts over when you refresh."
                 : `Every feature is open for ${site?.trialDays ?? 14} days. You choose a plan when the trial ends, not before.`}
             </p>
           </div>

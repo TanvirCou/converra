@@ -1,4 +1,4 @@
-import type { DeliveryStop, RiderDay } from "@converra/shared";
+import { type DeliveryStop, neededText, type RiderDay } from "@converra/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, MapPin, Phone } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -23,6 +23,7 @@ const WORDS = {
     map: "ম্যাপ",
     start: "রওনা দিলাম",
     onWay: "পথে আছে",
+    needed: "কখন লাগবে",
     done: "ডেলিভারি হয়েছে",
     failed: "দেওয়া যায়নি",
     cashAsk: "কত টাকা ক্যাশ নিয়েছেন? (৳)",
@@ -49,6 +50,7 @@ const WORDS = {
     map: "Map",
     start: "I am on my way",
     onWay: "On the way",
+    needed: "Needed",
     done: "Delivered",
     failed: "Could not deliver",
     cashAsk: "How much cash did you take? (৳)",
@@ -267,11 +269,17 @@ function Stop({
           )}
         </div>
       </div>
+      {stop.neededAt && (
+        <p className="font-semibold text-brand-700 dark:text-brand-300">
+          {words.needed}: {neededText(stop.neededAt)}
+        </p>
+      )}
       <p className="break-words">{stop.address ?? words.noAddress}</p>
       <ul className={cn("text-sm", muted)}>
         {stop.items.map((item) => (
           <li key={item.id} className="break-words">
             {item.quantity} x {item.name}
+            {item.note && ` (${item.note})`}
           </li>
         ))}
       </ul>

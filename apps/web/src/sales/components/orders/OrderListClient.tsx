@@ -1,3 +1,4 @@
+import { useCustomerWords } from "@/sales/business-type";
 import { useState, useTransition, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import Link from "@/sales/compat/link";
@@ -15,6 +16,7 @@ import type { ItemChoice, OrderBalance, OrderStage } from "@converra/shared";
 import { BalanceLabel } from "@/sales/components/payments/BalanceLabel";
 import { OrderStageSelect, useOrderStages } from "@/sales/components/orders/OrderStage";
 import { ChatOrderDialog, type OrderCustomer } from "@/components/chat/order/ChatOrderDialog";
+import { NeededAt } from "@/sales/components/orders/NeededAt";
 import EditOrderModal, { EditableOrder } from "@/sales/components/orders/EditOrderModal";
 import { Trash2, Loader2, AlertTriangle, MoreVertical, Eye, Ban, FileEdit } from "lucide-react";
 
@@ -25,6 +27,7 @@ interface OrderItemDisplay {
   quantity: number;
   unitPriceBdt: number;
   choices?: ItemChoice[];
+  note: string | null;
 }
 
 interface OrderDisplay {
@@ -41,6 +44,7 @@ interface OrderDisplay {
   itemCount: number;
   totalBdt: number | null;
   balance: OrderBalance;
+  neededAt: string | null;
   items: OrderItemDisplay[];
 }
 
@@ -62,6 +66,7 @@ export default function OrderListClient({
   products: ProductOption[];
   userPermissions: SalesPermissions;
 }) {
+  const say = useCustomerWords();
   const router = useRouter();
   const toast = useToast();
   const canRecordOrder = hasPermission(userPermissions, "canRecordOrder");
@@ -422,14 +427,14 @@ export default function OrderListClient({
                   />
                 </th>
               )}
-              <th className="px-4 py-3.5 w-32.5 whitespace-nowrap">Order ID</th>
-              <th className="px-4 py-3.5 min-w-36">Customer</th>
-              <th className="px-4 py-3.5 min-w-32">Area / District</th>
-              <th className="px-4 py-3.5 w-30 whitespace-nowrap">Step</th>
-              <th className="px-4 py-3.5 w-37.5 whitespace-nowrap">Items</th>
-              <th className="px-4 py-3.5 w-35 text-right whitespace-nowrap">Total (BDT)</th>
-              <th className="px-4 py-3.5 w-30 whitespace-nowrap">Date</th>
-              <th className="px-4 py-3.5 w-16 text-right whitespace-nowrap">Actions</th>
+              <th className="px-2 py-3.5 w-32.5 whitespace-nowrap">Order ID</th>
+              <th className="px-2 py-3.5 min-w-28">Customer</th>
+              <th className="px-2 py-3.5 min-w-24">Area / District</th>
+              <th className="px-2 py-3.5 w-30 whitespace-nowrap">Step</th>
+              <th className="px-2 py-3.5 w-28 whitespace-nowrap">Items</th>
+              <th className="px-2 py-3.5 w-35 text-right whitespace-nowrap">Total (BDT)</th>
+              <th className="px-2 py-3.5 w-30 whitespace-nowrap">Date</th>
+              <th className="px-2 py-3.5 w-16 text-right whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -453,7 +458,7 @@ export default function OrderListClient({
                       />
                     </td>
                   )}
-                  <td className="px-4 py-3.5 whitespace-nowrap">
+                  <td className="px-2 py-3.5 whitespace-nowrap">
                     <Link
                       href={`/dashboard/orders/${o.id}`}
                       className="font-semibold text-brand-700 dark:text-brand-400 hover:underline font-mono text-xs"
@@ -461,7 +466,7 @@ export default function OrderListClient({
                       {o.externalOrderId || o.id.slice(0, 8)}
                     </Link>
                   </td>
-                  <td className="px-4 py-3.5 min-w-36">
+                  <td className="px-2 py-3.5 min-w-36">
                     <Link
                       href={`/dashboard/businesses/${o.businessId}`}
                       className="font-medium text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400 transition-colors"
@@ -469,11 +474,11 @@ export default function OrderListClient({
                       {o.businessName}
                     </Link>
                   </td>
-                  <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300 min-w-32">{o.businessArea}</td>
-                  <td className="px-4 py-3.5 whitespace-nowrap">
+                  <td className="px-2 py-3.5 text-slate-600 dark:text-slate-300 min-w-32">{o.businessArea}</td>
+                  <td className="px-2 py-3.5 whitespace-nowrap">
                     <OrderStageSelect order={o} canUpdate={canUpdateOrder} canCancel={canCancelOrder} />
                   </td>
-                  <td className="px-4 py-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                  <td className="px-2 py-3.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
                     {o.itemCount > 0 ? (
                       <span
                         title={o.items.map((i) => `${i.name} (${i.quantity})`).join(", ")}
@@ -487,16 +492,17 @@ export default function OrderListClient({
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3.5 text-right font-semibold text-slate-900 dark:text-white font-mono text-xs tabular-nums whitespace-nowrap">
+                  <td className="px-2 py-3.5 text-right font-semibold text-slate-900 dark:text-white font-mono text-xs tabular-nums whitespace-nowrap">
                     {o.totalBdt != null && o.totalBdt > 0
                       ? `BDT ${o.totalBdt.toLocaleString("en-US", { minimumFractionDigits: 2 })}`
                       : ""}
                     <BalanceLabel balance={o.balance} />
                   </td>
-                  <td className="px-4 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                  <td className="px-2 py-3.5 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                     {o.orderedAt ? new Date(o.orderedAt).toLocaleDateString() : <span className="text-slate-400">—</span>}
+                    {o.status === "PENDING" && <NeededAt neededAt={o.neededAt} className="mt-1 w-24 whitespace-normal text-xs [&>svg]:hidden" />}
                   </td>
-                  <td className="px-4 py-3.5 w-16 text-right whitespace-nowrap">
+                  <td className="px-2 py-3.5 w-16 text-right whitespace-nowrap">
                     <button
                       type="button"
                       onClick={(e) => handleToggleActionMenu(e, o)}
@@ -555,6 +561,7 @@ export default function OrderListClient({
 
                 <OrderStageSelect order={o} canUpdate={canUpdateOrder} canCancel={canCancelOrder} />
               </div>
+              {o.status === "PENDING" && <NeededAt neededAt={o.neededAt} />}
 
               {/* Business Name & Area */}
               <div className="space-y-1">
@@ -666,7 +673,7 @@ export default function OrderListClient({
             </div>
 
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5 leading-relaxed">
-              Order status will be set to <strong>CANCELLED</strong>. Historical records will be retained, and the client will remain on the sales map.
+              Order status will be set to <strong>CANCELLED</strong>. Historical records will be retained, and the {say("client")} will remain on the sales map.
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -776,7 +783,7 @@ export default function OrderListClient({
                 <span>Action Cannot Be Undone</span>
               </div>
               <p>
-                All items in this order will be permanently removed. If this is the client's only recorded order, the client's marker color on the sales map will return to <strong>RED</strong>.
+                All items in this order will be permanently removed. {say("If this is the client's only recorded order, the client's marker color on the sales map will return to")} <strong>RED</strong>.
               </p>
             </div>
 
@@ -838,7 +845,7 @@ export default function OrderListClient({
               className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center gap-2 transition-colors"
             >
               <Eye className="w-3.5 h-3.5 text-brand-400" />
-              <span>View Business</span>
+              <span>{say("View Business")}</span>
             </Link>
           </div>
 
@@ -860,6 +867,7 @@ export default function OrderListClient({
                       status: target.status,
                       source: target.source,
                       totalBdt: target.totalBdt,
+                      neededAt: target.neededAt,
                       items: target.items.map((i) => ({
                         id: i.id,
                         productId: i.productId || null,
@@ -868,6 +876,7 @@ export default function OrderListClient({
                         quantity: i.quantity,
                         unitPriceBdt: i.unitPriceBdt,
                         choices: i.choices,
+                        note: i.note,
                       })),
                     });
                   }}

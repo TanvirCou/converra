@@ -6,7 +6,7 @@
 
 <p align="center">
   Customer chats, orders, payments and deliveries in one workspace.<br>
-  A multi-tenant SaaS for shops, restaurants and distributors in Bangladesh.
+  A multi-tenant SaaS for online shops, small food businesses and distributors in Bangladesh.
 </p>
 
 <p align="center">
@@ -31,9 +31,13 @@ Small businesses take orders in WhatsApp, Messenger, Instagram and Telegram, the
 
 ## Try the demo
 
-The demo runs entirely in the browser: no sign-up, no server and no Docker. It opens a sample distributor with chats, orders, stock and riders already in place.
+The demo runs entirely in the browser: no sign-up, no server and no Docker. **Open <https://converra.pages.dev>** and press **Try live demo**. Buttons at the top switch between three sample businesses, each with its own chats, products, orders and deliveries:
 
-**[Open the live demo](https://converra.pages.dev)** and press **Try live demo**.
+| Button | Sample business | What to look at |
+| --- | --- | --- |
+| **Online shop** (opens first) | Meghla Fashion, clothes | Sizes and colours, Steadfast courier and own riders |
+| **Distributor** | Meghna Distribution, supplies shops | Wholesale prices by quantity, dues by shop |
+| **Online food** | Shondhya Kitchen, a home kitchen | Kitchen screen, orders for a set time, notes such as "Less spicy" |
 
 To run it on your own computer:
 
@@ -44,26 +48,28 @@ bun run --cwd apps/web dev:demo
 
 Then open <http://localhost:5446>.
 
-Things to try:
+Things to try in the online shop:
 
-1. Open **Inbox** and choose Jamal Uddin's chat. The AI has written an order down.
+1. Open **Inbox** and choose Nusrat Jahan's chat. The AI has written an order down.
 2. Press **Review**, check the items, and approve.
 3. Find the order under **Sales → Open orders** and drag it to the next step.
 4. Record a payment, then give the delivery to a rider under **Sales → Deliveries**.
 
-All data is invented, and a refresh starts it over. Connecting WhatsApp, live AI replies, uploads and online payment are switched off there. [How the demo works, and how to host it for free](docs/demo.md).
+All data is invented, and a refresh starts it over. Connecting WhatsApp, live AI replies, spreadsheet imports and online payment are switched off there. [How the demo works, and how to host it for free](docs/demo.md).
 
 ## Features
 
 | Area | What you get |
 | --- | --- |
 | **Shared inbox** | WhatsApp, Telegram, Messenger and Instagram together, with assignment, notes, tags, quick replies and broadcasts |
-| **AI replies and orders** | Answers from your product list and writes orders down. A person approves each one before it counts. Part of the Professional plan |
-| **Order board** | Drag orders from step to step, by mouse or touch. Each business type has its own steps. A restaurant gets a kitchen screen |
-| **Payments and invoices** | Cash, bKash, Nagad, card or bank, in full or in parts, with dues and printable invoices |
+| **AI replies and orders** | Answers from your product list, compares a picture the customer sends with your products, and writes orders down with the day and time they are needed. A person approves each one before it counts. Part of the Professional plan |
+| **Products** | Pictures, sizes, colours, add-ons and wholesale prices. Send a product with its picture and price in a chat |
+| **Order board** | Drag orders from step to step, by mouse or touch. Each business type has its own steps. An online food business gets a kitchen screen. Orders for another day wait under Later, and new ones ring |
+| **Payments and invoices** | Cash, bKash, Nagad, card or bank, in full or in parts, with dues. Invoices carry your logo, and can be printed or sent in the chat |
 | **Stock** | Goes down with each order, comes back with a cancelled one, and warns when it runs low |
 | **Delivery** | Your own riders with a phone page in Bangla or English, or Steadfast courier in one click |
 | **Map and reports** | Customers and new prospects on a map, revenue over time, team activity |
+| **Team access** | Owner, admin, moderator and member roles, with access you can change for one person, and an audit log |
 | **SaaS** | Sign-up, free trial, plans with limits, PayStation or payment by hand, and a super admin panel |
 
 [Every feature in detail](docs/features.md)
@@ -74,6 +80,14 @@ All data is invented, and a refresh starts it over. Connecting WhatsApp, live AI
   <tr>
     <td width="50%"><img src="docs/images/ai-order.jpg" alt="A chat in which the AI has written down an order for review"><br><b>The AI takes the order in the chat</b></td>
     <td width="50%"><img src="docs/images/review.jpg" alt="The dialog for checking an AI order before approval"><br><b>A person checks and approves it</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/board.jpg" alt="Order board of an online shop, with orders for another day under Later"><br><b>Order board of an online shop</b></td>
+    <td><img src="docs/images/kitchen.jpg" alt="Kitchen screen of a home kitchen, with needed times and item notes"><br><b>Kitchen screen of an online food business</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/products.jpg" alt="Product list with pictures, sizes, colours and stock"><br><b>Products with pictures, sizes and colours</b></td>
+    <td><img src="docs/images/invoice.jpg" alt="An invoice with the shop's logo"><br><b>Invoice, to print or send in the chat</b></td>
   </tr>
   <tr>
     <td><img src="docs/images/payments.jpg" alt="Payments received today and dues by customer"><br><b>Money received, and who still owes</b></td>
@@ -91,8 +105,7 @@ All data is invented, and a refresh starts it over. Connecting WhatsApp, live AI
 | | |
 | --- | --- |
 | ![Shared inbox](docs/images/inbox.jpg) Shared inbox | ![Stock list](docs/images/stock.jpg) Stock |
-| ![Invoice](docs/images/invoice.jpg) Invoice | ![Business type settings](docs/images/business-type.jpg) Business types |
-| ![Dashboard](docs/images/dashboard.jpg) Team dashboard | ![Order board](docs/images/board.jpg) Order board |
+| ![Business type settings](docs/images/business-type.jpg) Business types | ![Dashboard](docs/images/dashboard.jpg) Team dashboard |
 
 </details>
 

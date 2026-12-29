@@ -27,17 +27,22 @@ A chat's contact panel shows that customer's business and orders, matched by pho
 
 - **New order** in a chat saves the customer, the order and the map pin together, then prepares a summary to send.
 - The same form opens from **Sales → Orders** and from a customer's page, for orders taken by phone or at the counter.
-- Each workspace picks its business type (restaurant, online shop, distributor or other), names its own order steps and sets its usual delivery charges under **Sales → Settings**.
-- Products can have options, wholesale prices and a sold-out mark.
-- A board (the kitchen screen of a restaurant) shows every open order. Drag an order to another step, or press its button for the next one. On a touch screen, hold the order first. Finished steps appear at the bottom of the screen while you drag, and a move can be undone from the message that follows.
+- Each workspace picks its business type (online shop, distributor, online food or other), names its own order steps and sets its usual delivery charges under **Sales → Settings**. An online shop and an online food business see "Customers" where the others see "Businesses".
+- Products can have one picture, options, wholesale prices and a sold-out mark. A member can send a product in a chat with its picture, name and price.
+- A board (the kitchen screen of an online food business) shows every open order. Drag an order to another step, or press its button for the next one. On a touch screen, hold the order first. Finished steps appear at the bottom of the screen while you drag, and a move can be undone from the message that follows.
+- An order can be for a set day, with or without a time (Bangladesh time). The board puts what is due first on top and keeps orders for another day under **Later** until that day. The time also shows on the rider's page, on the invoice and in the note for the courier. The AI writes it down when a customer says it.
+- Each item can have its own note, such as "less spicy" or the words on a cake.
+- The board rings when a new order comes in while it is open. Each device can turn the sound off.
 
 ## AI orders
 
-When AI replies are on and the workspace has active products, the AI quotes prices from the product list and writes an order down from the chat, also from a voice note. Prices, delivery charges and totals come from Converra, not from the AI. The order waits in the chat and under **Sales → AI orders** until a member who may manage orders approves, corrects or rejects it. If the customer changes it during the check, the member has to open it again. What a customer says about a payment is shown but never recorded. Turn it off under **Sales → Settings**.
+When AI replies are on and the workspace has active products, the AI quotes prices from the product list and writes an order down from the chat, also from a voice note. Prices, delivery charges and totals come from Converra, not from the AI. The order waits in the chat and under **Sales → AI orders** until a member who may manage orders approves, corrects or rejects it. If the customer changes it during the check, the member has to open it again. What a customer says about a payment is shown but never recorded. Turn it off under **Sales → Settings**. A separate switch there, off at first, lets the AI send a product's picture when a customer asks to see it.
+
+When a customer sends a picture of a product, the AI compares it with the names, codes and pictures under **Sales → Products** and answers with the price and stock from there. It says so when something is only similar. What is not there is looked up in the catalog synced from the WhatsApp Business app (**Settings → WhatsApp catalog**).
 
 ## Payments and invoices
 
-Orders show what is paid and due. Members record cash, bKash, Nagad, card, bank or courier payments, in parts, as an advance in a chat order, or in one sum for all of a customer's orders. A transaction ID can be used once, refunds are kept, and an entry made by mistake is undone but stays listed. **Sales → Payments** shows money received and who owes. Orders from before this feature, and imported ones, are not counted as due until a payment is recorded on them. Each order can have a numbered invoice to print or save as PDF; its business details and the bKash number are under **Sales → Settings**.
+Orders show what is paid and due. Members record cash, bKash, Nagad, card, bank or courier payments, in parts, as an advance in a chat order, or in one sum for all of a customer's orders. A transaction ID can be used once, refunds are kept, and an entry made by mistake is undone but stays listed. **Sales → Payments** shows money received and who owes, ten at a time, and finds a customer who owes by name or phone. Orders from before this feature, and imported ones, are not counted as due until a payment is recorded on them. Each order can have a numbered invoice with the workspace's logo, to print, save as PDF or send in the customer's chat; its business details and the bKash number are under **Sales → Settings**.
 
 ## Stock
 

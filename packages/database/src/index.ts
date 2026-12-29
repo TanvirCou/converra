@@ -135,5 +135,8 @@ export { ensureOrderFlowSchema } from "./order-flow-schema";
 export { ensureOrderDraftSchema } from "./order-draft-schema";
 export { ensureStockRiderSchema } from "./stock-rider-schema";
 export { ensureCourierBookingSchema } from "./courier-booking-schema";
+export { ensureProductImageSchema } from "./product-image-schema";
+export { ensureAiPicturesSchema } from "./ai-pictures-schema";
+export { ensureNeededAtSchema } from "./needed-at-schema";
 export { ensurePaymentSchema } from "./payment-schema";
 export { ensureSalesSchema } from "./sales-schema";

@@ -89,6 +89,8 @@ export interface SalesProductsTable {
   /** Orders from before the first count never change it. */
   stock_since: Nullable<Date>;
   low_stock_qty: Decimal;
+  /** The picture in object storage. */
+  image_key: Nullable<string>;
   is_active: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -139,6 +141,8 @@ export interface SalesOrdersTable {
   tracks_payment: Generated<boolean>;
   invoice_number: Nullable<number>;
   invoiced_at: Nullable<Date>;
+  /** A day in Bangladesh, maybe with a time; null for as soon as possible. */
+  needed_at: Nullable<string>;
   created_by: Nullable<string>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -162,6 +166,8 @@ export interface SalesOrderItemsTable {
   quantity: RequiredDecimal;
   unit_price_bdt: RequiredDecimal;
   choices: Json<{ option: string; name: string }[]>;
+  /** What the customer wants for this item only. */
+  note: Nullable<string>;
   created_at: Generated<Date>;
 }
 
@@ -202,6 +208,8 @@ export interface SalesSettingsTable {
   last_invoice_number: Generated<number>;
   /** Whether the AI writes down orders customers place in a chat. */
   ai_orders: Generated<boolean>;
+  /** Whether the AI may send product pictures customers ask for. */
+  ai_pictures: Generated<boolean>;
   updated_at: Generated<Date>;
 }
 
@@ -270,8 +278,10 @@ export interface SalesOrderDraftsTable {
       quantity: number;
       unitPriceBdt: number | null;
       choices: { option: string; name: string }[];
+      note?: string;
     }[]
   >;
+  needed_at: Nullable<string>;
   /** What the customer has not said yet. */
   gaps: Json<{ need: string; item?: string; option?: string }[]>;
   note: Nullable<string>;

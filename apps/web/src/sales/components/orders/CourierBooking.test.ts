@@ -7,6 +7,7 @@ const parcel = {
   phone: "+880 1711-000111",
   address: "Mirpur, Dhaka",
   note: null,
+  neededAt: null,
   collectBdt: 0,
 };
 

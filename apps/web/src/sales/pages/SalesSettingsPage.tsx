@@ -15,6 +15,7 @@ import { ChoiceField } from "@/components/ui/choice-field";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Input } from "@/components/ui/input";
 import { useWorkspace } from "@/contexts/workspace-context";
+import { useCustomerWords } from "@/sales/business-type";
 import * as api from "../api";
 import { useRouter } from "../compat/navigation";
 import { AiOrdersSettings } from "./AiOrdersSettings";
@@ -626,6 +627,7 @@ function MapKeys({ settings }: { settings: MapSettingsDTO }) {
 }
 
 function PinSync({ stats }: { stats: GeospatialSyncStats }) {
+  const say = useCustomerWords();
   const { busy, run } = useRun();
   const [progress, setProgress] = useState<string | null>(null);
   const stop = useRef(false);
@@ -668,9 +670,12 @@ function PinSync({ stats }: { stats: GeospatialSyncStats }) {
 
   return (
     <div className={`${card} space-y-4`}>
-      <h3 className="font-semibold">Business locations</h3>
+      <h3 className="font-semibold">{say("Business locations")}</h3>
       <dl className="grid grid-cols-2 gap-3 text-sm">
-        <Fact label="Active businesses" value={String(stats.totalBusinesses)} />
+        <Fact
+          label={say("Active businesses")}
+          value={String(stats.totalBusinesses)}
+        />
         <Fact
           label="On Open Street Map"
           value={String(stats.osmLocatedCount)}
@@ -699,8 +704,8 @@ function PinSync({ stats }: { stats: GeospatialSyncStats }) {
       </div>
       <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
         <p className={`text-sm ${muted}`}>
-          Look up every business that has an address but no Google pin. Google
-          charges your key for each lookup.
+          {say("Look up every business that has an address but no Google pin.")}{" "}
+          Google charges your key for each lookup.
         </p>
         <div className="mt-3 flex items-center gap-3">
           <Button

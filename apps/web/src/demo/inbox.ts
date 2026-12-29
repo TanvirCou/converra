@@ -12,6 +12,7 @@ import {
   memberName,
   type Note,
   now,
+  shopName,
   sum,
   switchedOff,
   text,
@@ -87,10 +88,10 @@ const toMessage = (m: ChatMessage): Record<string, unknown> => {
     sentByUserName: senderOf(m),
     sentByUserAvatarUrl: null,
     sentByUserGravatarUrl: null,
-    messageType: "text",
+    messageType: m.imageUrl ? "image" : "text",
     content: m.content,
-    mediaUrl: null,
-    metadata: {},
+    mediaUrl: m.imageUrl ?? null,
+    metadata: m.imageUrl ? { mediaUrl: m.imageUrl } : {},
     replyToMessageId: m.replyTo ?? undefined,
     replyToMessage: original ? toMessage(original) : undefined,
     isForwarded: false,
@@ -137,7 +138,7 @@ const toContact = (c: Contact) => {
       fromMe: latest.fromMe,
       sentByUserId: latest.userId,
       sentByUserName: senderOf(latest),
-      messageType: "text",
+      messageType: latest.imageUrl ? "image" : "text",
       content: latest.content,
       status: latest.fromMe ? "read" : "delivered",
       timestamp: latest.at,
@@ -252,8 +253,16 @@ const setStatus =
   };
 
 /** Only the member who has the chat answers it, as in the app. */
-function send(c: Contact, content: string, replyTo?: string) {
-  if (!text(content)) throw switchedOff("Sending files");
+function send(
+  c: Contact,
+  content: string,
+  replyTo?: string,
+  mediaUrl?: string | null,
+) {
+  const imageUrl = mediaUrl?.startsWith("data:image/") ? mediaUrl : undefined;
+  if (!imageUrl && (mediaUrl || !text(content))) {
+    throw switchedOff("Sending files");
+  }
   if (c.assignedTo && c.assignedTo !== me.id) {
     throw new DemoError(
       "This conversation is assigned to another team member",
@@ -267,7 +276,8 @@ function send(c: Contact, content: string, replyTo?: string) {
     contactId: c.id,
     fromMe: true,
     userId: me.id,
-    content,
+    content: content ?? "",
+    imageUrl,
     replyTo: replyTo ?? null,
     isStarred: false,
     isDeleted: false,
@@ -544,7 +554,25 @@ const aiSettings = () => ({
   fallbackModel: "gemini-3-flash-preview",
   updatedAt: null,
 });
+/** The AI rules changed so far, by line; "all" holds those for all lines. */
 const aiChanges = new Map<string, object>();
+const aiRules = (id: string) => ({
+  companyId: db.companyId,
+  enabled: true,
+  personaName: "Maya",
+  personaTone: "friendly",
+  customInstructions: "",
+  insideDhakaFee: 80,
+  subDhakaFee: 120,
+  outsideDhakaFee: 150,
+  outsideDhakaAdvanceRequired: true,
+  outsideDhakaAdvanceAmount: 120,
+  paymentMethods: ["Cash on Delivery (COD)", "bKash Merchant", "Nagad"],
+  faqs: [],
+  updatedAt: null,
+  storeName: shopName,
+  ...(aiChanges.get(id) ?? aiChanges.get("all")),
+});
 const aiConnections = () =>
   [
     { id: line.id, name: line.name, channel: "whatsapp" },
@@ -554,27 +582,15 @@ const aiConnections = () =>
       channel: a.channel,
     })),
   ].map(({ id, name, channel }) => ({
-    companyId: db.companyId,
+    ...aiRules(id),
+    storeName: aiRules(id).storeName || name,
+    hasOwnRules: aiChanges.has(id),
     connectionId: id,
     connectionName: name,
     channel,
     phoneNumber: channel === "whatsapp" ? line.phoneNumber : null,
     jid: null,
     status: "connected",
-    enabled: true,
-    personaName: "Maya",
-    personaTone: "friendly",
-    storeName: "Meghna Distribution",
-    customInstructions: "",
-    insideDhakaFee: 80,
-    subDhakaFee: 120,
-    outsideDhakaFee: 150,
-    outsideDhakaAdvanceRequired: true,
-    outsideDhakaAdvanceAmount: 120,
-    paymentMethods: ["Cash on Delivery (COD)", "bKash Merchant", "Nagad"],
-    faqs: [],
-    updatedAt: null,
-    ...aiChanges.get(id),
   }));
 
 function usage() {
@@ -862,7 +878,12 @@ const ROUTES: Record<string, Handler> = {
       remoteHistoryStatus: "unknown",
     }),
   "POST /conversations/:id/messages": ({ body }, id) => {
-    const sent = send(chat(id), body.content, body.replyToMessageId);
+    const sent = send(
+      chat(id),
+      body.content,
+      body.replyToMessageId,
+      body.mediaUrl,
+    );
     return { ...sent, messageId: sent.message.id, intentStatus: "sent" };
   },
   "POST /conversations/:id/read": (_request, id) => {
@@ -908,7 +929,12 @@ const ROUTES: Record<string, Handler> = {
     return ok();
   },
   "POST /messages": ({ body }) =>
-    send(chat(body.contactId), body.content, body.replyToMessageId),
+    send(
+      chat(body.contactId),
+      body.content,
+      body.replyToMessageId,
+      body.mediaUrl,
+    ),
   "PATCH /messages/:id": ({ body }, id) => {
     const m = message(id);
     if (body.isStarred !== undefined) m.isStarred = body.isStarred;
@@ -928,7 +954,10 @@ const ROUTES: Record<string, Handler> = {
   "GET /messages/scheduled": () => ({ success: true, scheduledMessages: [] }),
   "POST /messages/:id/forward": ({ body }, id) => {
     const targets: string[] = body.contactIds ?? [body.targetContactId];
-    const sent = targets.map((to) => send(chat(to), message(id).content));
+    const sent = targets.map((to) => {
+      const { content, imageUrl } = message(id);
+      return send(chat(to), content, undefined, imageUrl);
+    });
     const ids = sent.map((s) => s.message.id);
     return {
       success: true,
@@ -1374,10 +1403,22 @@ const ROUTES: Record<string, Handler> = {
   },
   "GET /ai-agent/connections/overview": () => data(aiConnections()),
   "GET /ai-agent/connections/:id/settings": (_request, id) =>
-    data(aiConnections().find((c) => c.connectionId === id)),
+    data(
+      id === "all"
+        ? aiRules("all")
+        : aiConnections().find((c) => c.connectionId === id),
+    ),
   "PUT /ai-agent/connections/:id/settings": ({ body }, id) => {
-    aiChanges.set(id, { ...aiChanges.get(id), ...body });
-    return data(aiConnections().find((c) => c.connectionId === id));
+    aiChanges.set(id, { ...aiRules(id), ...body });
+    return data(aiRules(id));
+  },
+  "DELETE /ai-agent/connections/own-settings": () => {
+    for (const id of aiChanges.keys()) if (id !== "all") aiChanges.delete(id);
+    return ok();
+  },
+  "DELETE /ai-agent/connections/:id/settings": (_request, id) => {
+    aiChanges.delete(id);
+    return ok();
   },
   "GET /ai-agent/contacts/:id/status": (_request, id) =>
     data({

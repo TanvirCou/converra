@@ -20,7 +20,7 @@ import {
 } from "@/sales/api";
 import { BANGLADESH_DISTRICTS } from "@converra/shared";
 import { useRouter } from "@/sales/compat/navigation";
-import { useBusinessType } from "@/sales/business-type";
+import { useBusinessType, useCustomerWords } from "@/sales/business-type";
 import {
   AlertTriangle,
   Trash2,
@@ -159,6 +159,7 @@ export default function BusinessListClient({
     };
   }, [openActionBusiness]);
   const { newCustomer } = useBusinessType();
+  const say = useCustomerWords();
   const [formName, setFormName] = useState("");
   const [formCategory, setFormCategory] = useState("");
   const [formType, setFormType] = useState<CustomerType>("business");
@@ -281,7 +282,7 @@ export default function BusinessListClient({
     const loc = physAddr || formArea.trim() || formMapQuery.trim();
     if (!name && !loc) {
       setGeocodeFeedback({
-        text: "Please enter the Business Name and/or Physical Address first to auto-detect coordinates.",
+        text: say("Please enter the Business Name and/or Physical Address first to auto-detect coordinates."),
         success: false,
       });
       return;
@@ -415,7 +416,7 @@ export default function BusinessListClient({
     } = {};
 
     if (!formName.trim()) {
-      errors.name = "Business name is required.";
+      errors.name = say("Business name is required.");
     }
 
     if (!formDistrict.trim()) {
@@ -486,7 +487,7 @@ export default function BusinessListClient({
           if (res?.restored) {
             toast.success(res.message || `‘${formName}’ has been successfully restored from archive!`);
           } else {
-            toast.success(`Business "${formName}" added to directory.`);
+            toast.success(`${say("Business")} "${formName}" added to directory.`);
           }
           router.refresh();
         }
@@ -534,13 +535,13 @@ export default function BusinessListClient({
       if (res.error) {
         toast.error(res.error);
       } else {
-        toast.success(`Successfully deleted ${res.count} business(es).`);
+        toast.success(say(`Successfully deleted ${res.count} business(es).`));
         setSelectedIds(new Set());
         setIsBulkDeleteModalOpen(false);
         router.refresh();
       }
     } catch (err: any) {
-      toast.error(err.message || "Failed to delete selected businesses.");
+      toast.error(err.message || say("Failed to delete selected businesses."));
     } finally {
       setIsBulkDeleting(false);
     }
@@ -735,7 +736,7 @@ export default function BusinessListClient({
                 onClick={openAddModal}
                 className="justify-center px-4 py-2.5 brand-fill text-white rounded-lg text-sm font-semibold shadow-md shadow-brand-600/30 transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer text-center"
               >
-                <span>+</span> Add Business
+                <span>+</span> {say("Add Business")}
               </button>
             )}
           </div>
@@ -744,7 +745,7 @@ export default function BusinessListClient({
         {/* Filter Summary & Count */}
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
           <span>
-            Showing <strong className="text-slate-900 dark:text-slate-100 font-semibold">{filtered.length}</strong> {showArchived ? "archived" : "active"} client businesses
+            Showing <strong className="text-slate-900 dark:text-slate-100 font-semibold">{filtered.length}</strong> {showArchived ? "archived" : "active"} {say("client businesses")}
           </span>
           <span className="text-slate-300 dark:text-slate-600">•</span>
           <span className="text-brand-700 dark:text-brand-400 font-medium">
@@ -775,7 +776,7 @@ export default function BusinessListClient({
             <span className="min-w-6 h-6 px-2 rounded-full brand-fill text-white flex items-center justify-center text-xs font-bold shrink-0">
               {selectedIds.size}
             </span>
-            <span className="font-semibold text-slate-800 dark:text-slate-200">business(es) selected</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-200">{say("business(es)")} selected</span>
             {selectedIds.size < filtered.length && (
               <button
                 type="button"
@@ -818,11 +819,11 @@ export default function BusinessListClient({
                     checked={paginatedBusinesses.length > 0 && paginatedBusinesses.every((b) => selectedIds.has(b.id))}
                     onChange={handleToggleSelectAllPage}
                     className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 text-brand-700 focus:ring-brand-500 cursor-pointer"
-                    aria-label="Select all businesses on this page"
+                    aria-label={say("Select all businesses on this page")}
                   />
                 </th>
               )}
-              <th className="px-4 py-3.5 min-w-50">Business Name</th>
+              <th className="px-4 py-3.5 min-w-50">{say("Business Name")}</th>
               <th className="px-4 py-3.5 w-27.5 whitespace-nowrap">Category</th>
               <th className="px-4 py-3.5 min-w-60">Area / District</th>
               <th className="px-4 py-3.5 w-32.5 whitespace-nowrap">Phone</th>
@@ -835,7 +836,7 @@ export default function BusinessListClient({
             {paginatedBusinesses.length === 0 ? (
               <tr>
                 <td colSpan={canDeleteBusiness ? 8 : 7} className="text-center py-12 text-slate-500 font-medium">
-                  No businesses matching current filters.
+                  {say("No businesses matching current filters.")}
                 </td>
               </tr>
             ) : (
@@ -918,7 +919,7 @@ export default function BusinessListClient({
       <div className="block md:hidden space-y-3">
         {paginatedBusinesses.length === 0 ? (
           <div className="p-8 text-center text-slate-500 font-medium glass-card rounded-xl border text-sm">
-            No businesses matching current filters.
+            {say("No businesses matching current filters.")}
           </div>
         ) : (
           paginatedBusinesses.map((b) => (
@@ -1047,7 +1048,7 @@ export default function BusinessListClient({
           <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto glass-card border rounded-2xl p-5 sm:p-6 space-y-5 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-1 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                {editingBusiness ? "Edit Business" : "Add New Business"}
+                {editingBusiness ? say("Edit Business") : say("Add New Business")}
               </h3>
               <button
                 type="button"
@@ -1063,7 +1064,7 @@ export default function BusinessListClient({
               {/* Business Name (Required) */}
               <div className="md:col-span-2 space-y-1">
                 <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Business Name <span className="text-rose-500 font-bold ml-0.5">*</span>
+                  {say("Business Name")} <span className="text-rose-500 font-bold ml-0.5">*</span>
                 </label>
                 <input
                   type="text"
@@ -1072,7 +1073,7 @@ export default function BusinessListClient({
                     setFormName(e.target.value);
                     if (e.target.value.trim()) clearFieldError("name");
                   }}
-                  placeholder="e.g. Sultan's Dine"
+                  placeholder={formType === "person" ? "e.g. Nusrat Jahan" : "e.g. Sultan's Dine"}
                   className={`w-full px-3.5 py-2 bg-white dark:bg-slate-800 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none shadow-sm transition-colors ${
                     fieldErrors.name
                       ? "border border-rose-500 bg-rose-50/20 dark:bg-rose-950/20 focus:ring-2 focus:ring-rose-500/30 focus:border-rose-500"
@@ -1107,7 +1108,7 @@ export default function BusinessListClient({
                   type="text"
                   value={formCategory}
                   onChange={(e) => setFormCategory(e.target.value)}
-                  placeholder="e.g. Restaurant, Wholesale, Superstore"
+                  placeholder={formType === "person" ? "e.g. Regular, VIP" : "e.g. Restaurant, Wholesale, Superstore"}
                   className="w-full px-3.5 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 shadow-sm"
                 />
               </div>
@@ -1224,7 +1225,7 @@ export default function BusinessListClient({
                     type="button"
                     onClick={handleAutoGeocode}
                     disabled={isGeocoding}
-                    title="Auto-detect coordinates using Business Name & Physical Address"
+                    title={say("Auto-detect coordinates using Business Name & Physical Address")}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-brand-700 dark:text-brand-400 bg-brand-100/70 dark:bg-brand-500/10 hover:bg-brand-200/70 dark:hover:bg-brand-500/20 border border-brand-200 dark:border-brand-500/20 transition-all disabled:opacity-50 cursor-pointer shrink-0"
                   >
                     <MapPin className="w-3 h-3" />
@@ -1369,7 +1370,7 @@ export default function BusinessListClient({
                 disabled={isPending}
                 className="px-4 py-2 brand-fill text-white rounded-lg text-sm font-semibold shadow-md shadow-brand-600/30 transition-all disabled:opacity-50"
               >
-                {isPending ? "Saving…" : editingBusiness ? "Update Business" : "Create Business"}
+                {isPending ? "Saving…" : editingBusiness ? say("Update Business") : say("Create Business")}
               </button>
             </div>
           </div>
@@ -1386,7 +1387,7 @@ export default function BusinessListClient({
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Delete Business
+                  {say("Delete Business")}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
                   Are you sure you want to permanently delete <strong className="text-slate-900 dark:text-white font-semibold">"{deletingBusiness.name}"</strong>?
@@ -1401,12 +1402,12 @@ export default function BusinessListClient({
                   <span>Warning: Has {deletingBusiness.orderCount} Recorded Order(s)</span>
                 </div>
                 <p className="leading-relaxed">
-                  Deleting this business will permanently remove it along with all {deletingBusiness.orderCount} associated order(s) and invoices from the database. This action cannot be undone.
+                  {say("Deleting this business")} will permanently remove it along with all {deletingBusiness.orderCount} associated order(s) and invoices from the database. This action cannot be undone.
                 </p>
               </div>
             ) : (
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 text-xs text-slate-600 dark:text-slate-300">
-                This action cannot be undone. This business record will be permanently deleted from the database.
+                {say("This action cannot be undone. This business record will be permanently deleted from the database.")}
               </div>
             )}
 
@@ -1442,7 +1443,7 @@ export default function BusinessListClient({
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Archive Business
+                  {say("Archive Business")}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
                   Are you sure you want to archive <strong className="text-slate-900 dark:text-white font-semibold">"{archivingBusiness.name}"</strong>?
@@ -1451,7 +1452,7 @@ export default function BusinessListClient({
             </div>
 
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-xs text-amber-800 dark:text-amber-300 space-y-1.5 leading-relaxed">
-              Archiving hides this business from active client directories and maps. All historical orders ({archivingBusiness.orderCount}) and financial records remain safe, and you can restore it at any time using the <strong>"Show Archived"</strong> filter.
+              {say("Archiving hides this business from active client directories and maps.")} All historical orders ({archivingBusiness.orderCount}) and financial records remain safe, and you can restore it at any time using the <strong>"Show Archived"</strong> filter.
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -1469,7 +1470,7 @@ export default function BusinessListClient({
                 onClick={confirmArchiveAction}
                 className="px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-md shadow-amber-500/25 transition-all disabled:opacity-50"
               >
-                {isPending ? "Archiving..." : "Archive Business"}
+                {isPending ? "Archiving..." : say("Archive Business")}
               </button>
             </div>
           </div>
@@ -1486,7 +1487,7 @@ export default function BusinessListClient({
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Restore Business
+                  {say("Restore Business")}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300">
                   Restore <strong className="text-slate-900 dark:text-white font-semibold">"{restoringBusiness.name}"</strong> to the active directory?
@@ -1495,7 +1496,7 @@ export default function BusinessListClient({
             </div>
 
             <div className="p-3.5 rounded-xl bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/20 text-xs text-brand-800 dark:text-brand-300 leading-relaxed">
-              This business will reappear in the active client list, maps, and will be available for new orders. All {restoringBusiness.orderCount} historical order(s) remain intact.
+              {say("This business will reappear in the active client list, maps,")} and will be available for new orders. All {restoringBusiness.orderCount} historical order(s) remain intact.
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -1513,7 +1514,7 @@ export default function BusinessListClient({
                 onClick={confirmRestoreAction}
                 className="px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl brand-fill text-white shadow-md shadow-brand-600/25 transition-all disabled:opacity-50"
               >
-                {isPending ? "Restoring..." : "Restore Business"}
+                {isPending ? "Restoring..." : say("Restore Business")}
               </button>
             </div>
           </div>
@@ -1559,7 +1560,7 @@ export default function BusinessListClient({
                 className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/70 flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <Edit className="w-3.5 h-3.5 text-brand-600 dark:text-brand-300" />
-                <span>Edit Business</span>
+                <span>{say("Edit Business")}</span>
               </button>
             )}
           </div>
@@ -1660,10 +1661,10 @@ export default function BusinessListClient({
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Bulk Delete Businesses
+                  {say("Bulk Delete Businesses")}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-                  Are you sure you want to permanently delete <strong className="text-slate-900 dark:text-white font-semibold">{selectedIds.size}</strong> selected business(es)?
+                  Are you sure you want to permanently delete <strong className="text-slate-900 dark:text-white font-semibold">{selectedIds.size}</strong> selected {say("business(es)")}?
                 </p>
               </div>
             </div>
@@ -1674,7 +1675,7 @@ export default function BusinessListClient({
                 <span>Permanent Deletion Notice</span>
               </div>
               <p className="leading-relaxed">
-                Every selected business is deleted together with all of its orders. This cannot be undone. To keep the order history, archive the businesses instead.
+                {say("Every selected business is deleted together with all of its orders. This cannot be undone. To keep the order history, archive the businesses instead.")}
               </p>
             </div>
 
@@ -1701,7 +1702,7 @@ export default function BusinessListClient({
                 ) : (
                   <>
                     <Trash2 className="w-4 h-4" />
-                    <span>Delete {selectedIds.size} Businesses</span>
+                    <span>Delete {selectedIds.size} {say("Businesses")}</span>
                   </>
                 )}
               </button>

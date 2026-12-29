@@ -31,6 +31,7 @@ import { useRouter } from "../compat/navigation";
 import { salesPath } from "../compat/paths";
 import { CourierButton } from "../components/orders/CourierBooking";
 import { DeliveryResult } from "../components/orders/DeliveryResult";
+import { NeededAt } from "../components/orders/NeededAt";
 import { RiderSelect } from "../components/orders/RiderSelect";
 import {
   PageHeader,
@@ -84,6 +85,7 @@ function Orders({ orders, riders }: Deliveries) {
             >
               {stop.customerName}
             </Link>
+            <NeededAt neededAt={stop.neededAt} />
             <p className={cn("break-words", muted)}>
               {[stop.address ?? "No address", stop.phone]
                 .filter(Boolean)
@@ -91,7 +93,10 @@ function Orders({ orders, riders }: Deliveries) {
             </p>
             <p className="break-words">
               {stop.items
-                .map((item) => `${item.quantity} x ${item.name}`)
+                .map(
+                  (item) =>
+                    `${item.quantity} x ${item.name}${item.note ? ` (${item.note})` : ""}`,
+                )
                 .join(", ")}
             </p>
             {stop.note && (

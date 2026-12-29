@@ -1,4 +1,5 @@
-import { X, RotateCcw, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, RotateCcw, X } from "lucide-react";
+import { useCustomerWords } from "@/sales/business-type";
 import { PhoneLink } from "@/sales/components/ui/PhoneLink";
 import { UnifiedMapPoint } from "./BusinessMapFilters";
 
@@ -17,6 +18,7 @@ export default function RestoreBusinessFromMapModal({
   onClose,
   onConfirm,
 }: RestoreBusinessFromMapModalProps) {
+  const say = useCustomerWords();
   if (!isOpen || !business) return null;
 
   return (
@@ -29,7 +31,7 @@ export default function RestoreBusinessFromMapModal({
             </div>
             <div className="space-y-1">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Re-activate / Restore Client
+                {say("Re-activate / Restore Client")}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Re-activate and return this account to the active directory
@@ -73,8 +75,8 @@ export default function RestoreBusinessFromMapModal({
         <div className="p-3.5 rounded-xl bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/20 text-xs text-brand-800 dark:text-brand-300 leading-relaxed flex items-start gap-2.5">
           <CheckCircle2 className="w-4 h-4 shrink-0 text-brand-700 dark:text-brand-400 mt-0.5" />
           <div>
-            Re-activating this business will immediately turn its map marker{" "}
-            <strong>Green (🟢 Client)</strong>. All{" "}
+            {say("Re-activating this business")} will immediately turn its map
+            marker <strong>Green (🟢 {say("Client")})</strong>. All{" "}
             <strong>{business.orderCount || 0} historical order(s)</strong>{" "}
             remain completely intact.
           </div>

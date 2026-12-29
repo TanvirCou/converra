@@ -32,6 +32,7 @@ function makeIdleSubscription(): {
   _unsubscribed: () => boolean;
 } {
   let unsubscribed = false;
+  let endPending: (() => void) | null = null;
   return {
     [Symbol.asyncIterator]() {
       return {
@@ -42,14 +43,18 @@ function makeIdleSubscription(): {
           if (unsubscribed) {
             return Promise.resolve({ value: undefined, done: true });
           }
-          return new Promise(() => {
-            // Never resolves while subscribed - simulates an idle consumer.
+          // Pending while subscribed, and ended by unsubscribe() as nats.js
+          // does. Otherwise shutdown() waits out its full five seconds, which
+          // is also the test timeout.
+          return new Promise((resolve) => {
+            endPending = () => resolve({ value: undefined, done: true });
           });
         },
       };
     },
     unsubscribe() {
       unsubscribed = true;
+      endPending?.();
     },
     _unsubscribed: () => unsubscribed,
   };
@@ -397,13 +402,14 @@ describe("NatsLifecycleManager", () => {
 
   test("critical loop becomes active independently of a stalled transient loop, and alone drives aggregate readiness", async () => {
     const conn = makeMockConnection();
+    const stalled = Promise.withResolvers<never>();
 
     conn._js.subscribe = async (...args: unknown[]) => {
       if (subscribeDurable(args[1]) === API_TRANSIENT_EVENTS_CONSUMER) {
         // Simulates a transient subscribe that never settles (e.g. the
         // consumer is backlogged). If the two loops were not independent,
         // this would also block the critical loop from ever subscribing.
-        return new Promise<never>(() => {});
+        return stalled.promise;
       }
       return makeIdleSubscription();
     };
@@ -425,15 +431,19 @@ describe("NatsLifecycleManager", () => {
     // of readiness/rotation.
     expect(state.eventConsumer.active).toBe(true);
     expect(mgr.isConsumerActive()).toBe(true);
+    // Lets shutdown() finish at once, not after its five seconds.
+    stalled.reject(new Error("test over"));
+    await mgr.shutdown();
   });
 
   test("a stalled critical loop makes aggregate readiness and isConsumerActive false even with a healthy transient loop", async () => {
     const conn = makeMockConnection();
+    const stalled = Promise.withResolvers<never>();
 
     conn._js.subscribe = async (...args: unknown[]) => {
       if (subscribeDurable(args[1]) === API_CRITICAL_EVENTS_CONSUMER) {
         // Simulates a stuck/backlogged critical subscribe.
-        return new Promise<never>(() => {});
+        return stalled.promise;
       }
       return makeIdleSubscription();
     };
@@ -452,6 +462,9 @@ describe("NatsLifecycleManager", () => {
     expect(state.eventConsumers.critical.active).toBe(false);
     expect(state.eventConsumer.active).toBe(false);
     expect(mgr.isConsumerActive()).toBe(false);
+    // Lets shutdown() finish at once, not after its five seconds.
+    stalled.reject(new Error("test over"));
+    await mgr.shutdown();
   });
 
   test("a slow transient event handler does not delay critical event processing", async () => {

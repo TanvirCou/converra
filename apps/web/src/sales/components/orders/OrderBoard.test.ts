@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Fulfilment, OrderStage } from "@converra/shared";
+import { fromNeededDraft, toNeededDraft } from "./NeededAt";
+import { newestOrder } from "./OrderBell";
 import { nextStage, stageApplies, waiting } from "./OrderBoard";
 
 const stage = (id: string, status: OrderStage["status"]): OrderStage => ({
@@ -34,6 +36,23 @@ describe("order board", () => {
     expect(stageApplies(road, "pickup")).toBe(false);
     expect(stageApplies(road, "dine_in")).toBe(false);
     expect(stageApplies(stage("new", "PENDING"), "dine_in")).toBe(true);
+  });
+
+  it("rings for a newer order only", () => {
+    const at = (...times: string[]) =>
+      newestOrder(times.map((createdAt) => ({ createdAt })));
+    const before = at("2026-01-03T11:00:00.000Z", "2026-01-03T12:00:00.000Z");
+    // Orders that are finished, or reopened, change nothing.
+    expect(at("2026-01-03T11:00:00.000Z") > before).toBe(false);
+    expect(at("2026-01-03T12:00:01.000Z") > before).toBe(true);
+    expect(at()).toBe("");
+  });
+
+  it("reads and writes the day an order is needed", () => {
+    for (const neededAt of [null, "2027-01-01", "2027-01-01T17:00"]) {
+      expect(fromNeededDraft(toNeededDraft(neededAt))).toBe(neededAt);
+    }
+    expect(fromNeededDraft({ day: "", time: "17:00" })).toBeNull();
   });
 
   it("says how long an order has waited", () => {

@@ -5,7 +5,7 @@ import { ChatPane, OrderPane } from "./panes";
 import { TerritoryMap } from "./TerritoryMap";
 
 /**
- * One order's life, played once: a shop writes, the order fills in, the route
+ * One order's life, played once: a customer writes, the order fills in, the route
  * draws across the town and the delivery is confirmed.
  */
 export function HeroScene() {
@@ -54,7 +54,7 @@ export function HeroScene() {
           .to(
             count,
             {
-              value: 14040,
+              value: 4230,
               duration: 0.9,
               ease: "power2.out",
               onUpdate: () => {
@@ -117,7 +117,7 @@ export function HeroScene() {
     <div
       ref={root}
       role="img"
-      aria-label="A shop sends a message, the team saves the order, a route is drawn on the map and the order is delivered."
+      aria-label="A customer sends a message, the team saves the order, a route is drawn on the map and the order is delivered."
       className="relative mx-auto h-[31rem] w-full max-w-xl sm:h-[34rem]"
     >
       <div className="absolute -inset-x-6 inset-y-0 overflow-hidden rounded-[2.5rem] bg-brand-100/80 sm:inset-x-0 dark:bg-brand-950/70">

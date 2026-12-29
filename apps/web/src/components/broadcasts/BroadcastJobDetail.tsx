@@ -766,6 +766,38 @@ export function BroadcastJobDetail({ jobId }: BroadcastJobDetailProps) {
           error={recipientsError}
           onRetry={() => void refetchRecipients()}
           getRowId={(recipient) => recipient.id}
+          renderCard={(recipient) => {
+            const { name, phone, initials } = contactIdentity(recipient);
+            return (
+              <div className="flex gap-3 p-4">
+                <Avatar className="h-9 w-9 shrink-0">
+                  <AvatarFallback className="bg-[#e4f1ee] text-[10px] font-bold text-brand-700 dark:bg-brand-950/50 dark:text-brand-300">
+                    {initials}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1 text-xs text-[#637571] dark:text-dark-text-secondary">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-0 break-words text-sm font-semibold text-[#203631] dark:text-dark-text-primary">
+                      {name}
+                    </p>
+                    <span className="shrink-0">
+                      <RecipientStatus status={recipient.status} />
+                    </span>
+                  </div>
+                  {phone && <p className="mt-0.5">{phone}</p>}
+                  <p className="mt-1.5 break-words">
+                    {recipientDetail(recipient)}
+                  </p>
+                  <p className="mt-0.5">
+                    {recipient.sentAt ? "Sent" : "Scheduled"}{" "}
+                    {dayjs(recipient.sentAt ?? recipient.scheduledAt).format(
+                      "MMM D, YYYY [at] HH:mm",
+                    )}
+                  </p>
+                </div>
+              </div>
+            );
+          }}
           tableLabel={t(
             "broadcasts.recipientsTableLabel",
             "Broadcast recipients",

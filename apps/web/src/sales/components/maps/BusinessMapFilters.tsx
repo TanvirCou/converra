@@ -1,10 +1,12 @@
-import { useState, useRef, useEffect, useMemo, memo } from "react";
-import { Search, X, Loader2 } from "lucide-react";
+import { extractDistrictFromText } from "@converra/shared";
+import { Loader2, Search, X } from "lucide-react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { searchLivePlacesAcrossBD } from "@/sales/api";
+import { useCustomerWords } from "@/sales/business-type";
+import type { Say } from "@/sales/customer-words";
 import { addRecentSearch } from "@/sales/lib/recent-map-searches";
 import { MapSearchResult } from "./MapSearchResult";
 import { MobileMapSearch } from "./MobileMapSearch";
-import { extractDistrictFromText } from "@converra/shared";
-import { searchLivePlacesAcrossBD } from "@/sales/api";
 
 export interface UnifiedMapPoint {
   id: string;
@@ -35,9 +37,9 @@ export interface MapFiltersState {
 }
 
 /** What a customer's pin says about their orders. */
-export function clientOrdersLabel(pt: UnifiedMapPoint): string {
+export function clientOrdersLabel(pt: UnifiedMapPoint, say: Say): string {
   const all = `${pt.orderCount} order${pt.orderCount === 1 ? "" : "s"}`;
-  if (!pt.openOrderCount) return `🟢 Client (${all})`;
+  if (!pt.openOrderCount) return `🟢 ${say("Client")} (${all})`;
   const step = pt.openOrderStage ? `: ${pt.openOrderStage}` : "";
   return `🟡 ${pt.openOrderCount} open of ${all}${step}`;
 }
@@ -70,6 +72,7 @@ function BusinessMapFilters({
   candidateBusinesses = [],
   onSelectBusiness,
 }: FilterProps) {
+  const say = useCustomerWords();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const [liveResults, setLiveResults] = useState<UnifiedMapPoint[]>([]);
@@ -264,7 +267,7 @@ function BusinessMapFilters({
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Search business name, phone, or location..."
+                placeholder={say("Search business name, phone, or location...")}
                 value={filters.q}
                 onChange={(e) => {
                   onChange({ ...filters, q: e.target.value });
@@ -295,7 +298,8 @@ function BusinessMapFilters({
                 <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   <span className="flex items-center gap-1.5">
                     Suggestions ({suggestions.length})
-                    {filters.orderColor === "GREEN" && " • 🟢 Clients Only"}
+                    {filters.orderColor === "GREEN" &&
+                      say(" • 🟢 Clients Only")}
                     {filters.orderColor === "YELLOW" &&
                       " • 🟡 Open orders only"}
                     {filters.orderColor === "RED" && " • 🔴 Leads Only"}
@@ -314,8 +318,8 @@ function BusinessMapFilters({
                 {suggestions.length === 0 ? (
                   <div className="p-4 text-center">
                     <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                      No businesses matching &ldquo;{filters.q}&rdquo; under
-                      current filters.
+                      {say("No businesses")} matching &ldquo;{filters.q}&rdquo;
+                      under current filters.
                     </p>
                     {(filters.orderColor !== "ALL" ||
                       filters.category !== "ALL" ||
@@ -378,7 +382,7 @@ function BusinessMapFilters({
             className={`w-full sm:w-45 shrink-0 ${selectBaseCls}`}
           >
             <option value="ALL">All Markers</option>
-            <option value="GREEN">🟢 Clients</option>
+            <option value="GREEN">🟢 {say("Clients")}</option>
             <option value="YELLOW">🟡 Open orders</option>
             <option value="GRAY">📁 Archived</option>
             <option value="RED">🔴 Leads</option>
@@ -404,7 +408,7 @@ function BusinessMapFilters({
 
           <span className="text-brand-700 dark:text-brand-400 font-medium flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-brand-500 inline-block" />
-            {stats.green} Clients
+            {stats.green} {say("Clients")}
           </span>
 
           <span className="text-yellow-700 dark:text-yellow-400 font-medium flex items-center gap-1">

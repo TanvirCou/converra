@@ -112,6 +112,8 @@ export interface ProductInput {
   /** Both or neither: the unit price from this quantity up. */
   wholesalePriceBdt?: number | null;
   wholesaleMinQty?: number | null;
+  /** A new picture. Null removes the picture, leaving it out keeps it. */
+  imageDataUrl?: string | null;
 }
 
 /** Something to choose with a product, such as its size or add-ons. */
@@ -144,6 +146,19 @@ export interface SalesSettings {
   bkashNumber: string | null;
   /** Whether the AI writes down orders customers place in a chat. */
   aiOrders: boolean;
+  /** Whether it may also send product pictures; needs `aiOrders`. */
+  aiPictures: boolean;
+}
+
+/** An order whose invoice can be sent in a chat. */
+export interface InvoiceChoice {
+  id: string;
+  orderNumber: string;
+  orderedAt: string | null;
+  totalBdt: number | null;
+  /** Null until the invoice is created. */
+  invoiceNumber: number | null;
+  balance: OrderBalance;
 }
 
 /** What an invoice says about the business; the workspace name by default. */
@@ -197,7 +212,8 @@ export interface OrderPayment {
 
 export type PaymentPeriod = "today" | "week" | "month";
 
-export interface PaymentsOverview {
+/** Money in during a period: the sums of all of it, and one page of the list. */
+export interface PaymentsReceived {
   methods: {
     method: PaymentMethod;
     receivedBdt: number;
@@ -208,10 +224,18 @@ export interface PaymentsOverview {
     orderNumber: string;
     customerName: string;
   })[];
+  page: number;
+  paymentCount: number;
   /** Cash of any day that riders have not handed over yet. */
   withRidersBdt: number;
+}
+
+/** Who owes: the sums of everybody, and one page of the customers searched for. */
+export interface CustomerDues {
   totalDueBdt: number;
   totalRefundBdt: number;
+  page: number;
+  /** Customers that match the search; everybody without one. */
   customerCount: number;
   /** The largest dues first. */
   customers: {
@@ -224,6 +248,15 @@ export interface PaymentsOverview {
     orderCount: number;
     oldestDueAt: string | null;
   }[];
+}
+
+/** One line of an order, for those who make or deliver it. */
+export interface OpenItem {
+  id: string;
+  name: string;
+  quantity: number;
+  /** What the customer wants for this item only. */
+  note: string | null;
 }
 
 /** An order still being worked on. */
@@ -239,7 +272,9 @@ export interface BoardOrder {
   tableName: string | null;
   note: string | null;
   createdAt: string;
-  items: { id: string; name: string; quantity: number }[];
+  /** See `needed-at`. Null means as soon as possible. */
+  neededAt: string | null;
+  items: OpenItem[];
   balance: OrderBalance;
   rider: OrderRider | null;
 }
@@ -307,8 +342,9 @@ export interface DeliveryStop {
   phone: string | null;
   address: string | null;
   pin: { latitude: number; longitude: number } | null;
-  items: { id: string; name: string; quantity: number }[];
+  items: OpenItem[];
   note: string | null;
+  neededAt: string | null;
   /** Null when nobody recorded whether the order was paid. */
   collectBdt: number | null;
   createdAt: string;
@@ -376,6 +412,7 @@ export interface OrderItemInput {
   quantity: number;
   unitPriceBdt: number;
   choices?: ItemChoice[];
+  note?: string | null;
 }
 
 /** A step of this workspace's own order flow, and the status it stands for. */
@@ -423,6 +460,7 @@ export interface ChatOrderStart {
     isAvailable: boolean;
     /** Null while nobody counts it. */
     stockQty: number | null;
+    imageUrl: string | null;
   }[];
   settings: SalesSettings;
   lastOrder: {
@@ -448,6 +486,7 @@ export interface DraftItem {
   /** Null when the product has no price. */
   unitPriceBdt: number | null;
   choices: ItemChoice[];
+  note?: string;
 }
 
 /** An order the AI took down in a chat. A member approves or rejects it. */
@@ -467,6 +506,8 @@ export interface OrderDraft {
   items: DraftItem[];
   gaps: DraftGap[];
   note: string | null;
+  /** See `needed-at`. Null means as soon as possible. */
+  neededAt: string | null;
   /** What the customer says they paid. Nobody has checked it. */
   paymentClaim: string | null;
   totalBdt: number;
@@ -509,6 +550,8 @@ export interface ChatOrderInput {
   items: OrderItemInput[];
   deliveryFeeBdt?: number;
   note?: string;
+  /** Left out for an order wanted as soon as possible. */
+  neededAt?: string;
   /** The AI's draft this approves, as the member read it. */
   draft?: Pick<OrderDraft, "id" | "revision">;
   /** Money already received for it. */
@@ -546,6 +589,8 @@ export interface UpdateOrderInput {
   totalAmountBdt?: number | null;
   isDirectTotal?: boolean;
   items?: OrderItemInput[];
+  /** Null for as soon as possible; left out to keep it. */
+  neededAt?: string | null;
   allowShort?: boolean;
 }
 

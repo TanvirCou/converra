@@ -9,6 +9,7 @@ import {
   gapLabel,
   isSoldOut,
   type OrderDraft,
+  shopDay,
 } from "@converra/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Check, Loader2, MapPin, Minus, Plus, X } from "lucide-react";
@@ -43,9 +44,16 @@ import {
 } from "@/sales/api";
 import { salesPath } from "@/sales/compat/paths";
 import {
+  fromNeededDraft,
+  type NeededDraft,
+  NeededFields,
+  toNeededDraft,
+} from "@/sales/components/orders/NeededAt";
+import {
   type PaymentDraft,
   PaymentFields,
 } from "@/sales/components/payments/PaymentFields";
+import { ProductThumb } from "@/sales/components/products/ProductThumb";
 import { useComposerInsert } from "@/stores/composer-insert";
 import { ChoicePicker } from "./ChoicePicker";
 import {
@@ -306,6 +314,10 @@ function OrderForm({
   );
   const [day, setDay] = useState(today);
   const [note, setNote] = useState(draft?.note ?? "");
+  /** Null: as soon as possible. */
+  const [needed, setNeeded] = useState<NeededDraft | null>(() =>
+    draft?.neededAt ? toNeededDraft(draft.neededAt) : null,
+  );
   const [payment, setPayment] = useState<PaymentDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -345,6 +357,7 @@ function OrderForm({
       name,
       phone,
       address,
+      neededDay: needed && needed.day,
       paid: payment?.amount ?? "",
     });
     setProblem(found);
@@ -370,8 +383,10 @@ function OrderForm({
         quantity: amount(line.quantity) ?? 0,
         unitPriceBdt: amount(line.price) ?? 0,
         choices: line.choices,
+        note: line.note?.trim() || undefined,
       })),
       note: note.trim() || undefined,
+      neededAt: (needed && fromNeededDraft(needed)) ?? undefined,
       allowShort: shortLines === lines,
       draft: draft ? { id: draft.id, revision: draft.revision } : undefined,
       ...(payment &&
@@ -575,6 +590,24 @@ function OrderForm({
               )}
             </Field>
           )}
+        </Group>
+
+        <Group title="When it is needed">
+          <Segments
+            label="When it is needed"
+            value={needed ? "day" : "now"}
+            options={[
+              { value: "now", label: "As soon as possible" },
+              { value: "day", label: "On a set day" },
+            ]}
+            onChange={(value) => {
+              setProblem(null);
+              setNeeded(
+                value === "now" ? null : (needed ?? { day: shopDay(), time: "" }),
+              );
+            }}
+          />
+          {needed && <NeededFields value={needed} onChange={setNeeded} />}
           <Field label="Note (optional, also in the summary)">
             {(id) => (
               <Textarea
@@ -912,9 +945,12 @@ function Items({
             className={cn(
               chip,
               divider,
-              "disabled:pointer-events-none disabled:opacity-60",
+              "inline-flex items-center disabled:pointer-events-none disabled:opacity-60",
             )}
           >
+            {product.imageUrl && (
+              <ProductThumb url={product.imageUrl} className="mr-2 size-8" />
+            )}
             {product.name}
             <span className={cn("ml-2 tabular-nums", muted)}>
               {isSoldOut(product)
@@ -1032,6 +1068,25 @@ function Items({
               >
                 <X />
               </Button>
+              {line.note === null ? (
+                <button
+                  type="button"
+                  aria-label={`Add a note to ${line.name || "item"}`}
+                  onClick={() => edit(line, { note: "" })}
+                  className="basis-full text-left text-xs font-medium text-brand-700 hover:underline dark:text-brand-300"
+                >
+                  Add a note for this item
+                </button>
+              ) : (
+                <Input
+                  className="basis-full"
+                  value={line.note}
+                  maxLength={300}
+                  placeholder="Less spicy, text on the cake, gift wrap"
+                  aria-label={`Note for ${line.name || "item"}`}
+                  onChange={(event) => edit(line, { note: event.target.value })}
+                />
+              )}
             </li>
           ))}
         </ul>

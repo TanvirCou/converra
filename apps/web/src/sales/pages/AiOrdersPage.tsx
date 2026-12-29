@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { workspacePath } from "@/lib/workspace-routes";
 import { useSalesSettings } from "../business-type";
 import { salesPath } from "../compat/paths";
+import { NeededAt } from "../components/orders/NeededAt";
 import { PageHeader, useOrderDrafts, WhenLoaded } from "./SalesLayout";
 
 const ChatOrderDialog = lazy(() =>
@@ -116,6 +117,7 @@ function Open({
               {formatBdt(draft.totalBdt)}
             </strong>
           </div>
+          <NeededAt neededAt={draft.neededAt} />
           <p className="break-words">{draftItemsText(draft)}</p>
           <p className={cn("break-words", muted)}>
             {[

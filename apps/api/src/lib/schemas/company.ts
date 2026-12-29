@@ -3,13 +3,8 @@ import {
   type GrantablePermission,
 } from "@converra/shared";
 import { z } from "zod";
+import { imageDataUrl } from "../image-data-url.js";
 import { paginationSchema } from "../schemas.js";
-
-const MAX_PROCESSED_LOGO_BYTES = 512 * 1024;
-const MAX_LOGO_DATA_URL_LENGTH =
-  Math.ceil((MAX_PROCESSED_LOGO_BYTES * 4) / 3) + 64;
-const logoDataUrlPattern =
-  /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 const optionalDescription = z
   .string()
@@ -17,20 +12,7 @@ const optionalDescription = z
   .max(280, "Description must be less than 280 characters")
   .optional();
 
-const workspaceLogoDataUrl = z
-  .string()
-  .max(MAX_LOGO_DATA_URL_LENGTH, "Processed logo must be smaller than 512 KB")
-  .refine(
-    (value) => logoDataUrlPattern.test(value),
-    "Logo must be a valid PNG, JPEG, or WebP image",
-  )
-  .refine((value) => {
-    const base64 = value.split(",", 2)[1];
-    return (
-      Boolean(base64) &&
-      Buffer.byteLength(base64, "base64") <= MAX_PROCESSED_LOGO_BYTES
-    );
-  }, "Processed logo must be smaller than 512 KB");
+const workspaceLogoDataUrl = imageDataUrl("logo");
 
 /**
  * Schema for creating a new company

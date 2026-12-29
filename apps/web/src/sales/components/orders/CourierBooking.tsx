@@ -1,4 +1,4 @@
-import type { CourierBookingInput } from "@converra/shared";
+import { type CourierBookingInput, deliveryNote } from "@converra/shared";
 import { Loader2, Truck } from "lucide-react";
 import { type ComponentProps, type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ export interface Parcel {
   phone: string | null;
   address: string | null;
   note: string | null;
+  neededAt: string | null;
   /** Null when nobody recorded what is due. */
   collectBdt: number | null;
 }
@@ -120,7 +121,7 @@ export function CourierDialog({
   const [collect, setCollect] = useState(
     order.collectBdt === null ? "" : String(order.collectBdt),
   );
-  const [note, setNote] = useState(order.note ?? "");
+  const [note, setNote] = useState(() => deliveryNote(order));
   const [problem, setProblem] = useState<string | null>(null);
 
   const submit = async (event: FormEvent) => {

@@ -9,8 +9,8 @@ import { db } from "@converra/database";
 import { toDbDate } from "@converra/shared";
 import type { Transaction } from "kysely";
 import { CompanyNotFoundError, ValidationError } from "../../lib/errors.js";
+import { decodeImageDataUrl } from "../../lib/image-data-url.js";
 import { createLogger, formatError } from "../../lib/logger.js";
-import { sniffMediaType } from "../../lib/media-sniff.js";
 import { seedChannelSpineFlags } from "../channel-spine-provisioning.service.js";
 import {
   deleteMedia,
@@ -49,22 +49,13 @@ export async function uploadWorkspaceLogo(
   logoDataUrl: string,
   upload: ImageUploader = uploadMedia,
 ): Promise<string> {
-  const match = logoDataUrl.match(
-    /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/,
-  );
-  if (!match) throw new ValidationError("Invalid workspace logo");
-  const mimeType = match[1];
-  const decoded = Buffer.from(match[2], "base64");
-  const sniffed = sniffMediaType(decoded);
-  if (!sniffed || sniffed.mimeType !== mimeType) {
-    throw new ValidationError("Invalid workspace logo");
-  }
-  const extension = mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1];
+  const image = decodeImageDataUrl(logoDataUrl);
+  if (!image) throw new ValidationError("Invalid workspace logo");
   const logo = await upload(
-    decoded,
-    mimeType,
+    image.data,
+    image.mimeType,
     companyId,
-    `workspace-logo.${extension}`,
+    `workspace-logo.${image.extension}`,
   );
   return logo.key;
 }

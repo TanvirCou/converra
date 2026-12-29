@@ -4,6 +4,7 @@ import { buildSystemPrompt } from "../gemini/prompts.js";
 import {
   buildOrderPrompt,
   customerLanguage,
+  findPictures,
   orderReply,
   pickProducts,
   readRequest,
@@ -25,6 +26,7 @@ const product = (name: string, more = {}) =>
     wholesaleMinQty: null,
     isAvailable: true,
     stockQty: null,
+    imageUrl: null,
     ...more,
   }) as never;
 const burger = product("Burger", {
@@ -66,6 +68,7 @@ const draft = (more: Partial<OrderDraft> = {}): OrderDraft => ({
   ],
   gaps: [],
   note: null,
+  neededAt: null,
   paymentClaim: null,
   totalBdt: 620,
   updatedAt: "2026-01-01T00:00:00.000Z",
@@ -119,6 +122,51 @@ describe("reading what the model passed", () => {
     expect(read.request.phone).toBe("01711000001");
     expect(read.soldOut).toEqual(["Tea"]);
     expect(read.notOffered).toEqual(["Burger (Huge)"]);
+  });
+
+  it("reads when it is needed, and refuses a time that is over", () => {
+    // 2:12 PM in Bangladesh, on a Tuesday.
+    const now = new Date("2026-12-29T08:12:00Z");
+    const needed = (date?: unknown, time?: unknown) => {
+      const { request, isBadTime } = readRequest(
+        { items: [], needed_date: date, needed_time: time },
+        list,
+        settings,
+        fees,
+        now,
+      );
+      return isBadTime ? "bad" : request.neededAt;
+    };
+    expect(needed("2027-01-01", "17:00")).toBe("2027-01-01T17:00");
+    expect(needed("2027-01-01", "9:30")).toBe("2027-01-01T09:30");
+    expect(needed("2027-01-01")).toBe("2027-01-01");
+    expect(needed("2026-12-29")).toBe("2026-12-29");
+    expect(needed(undefined, "18:00")).toBe("2026-12-29T18:00");
+    // Said nothing, or no longer a set day.
+    expect(needed()).toBeUndefined();
+    expect(needed("now")).toBeNull();
+    expect(needed("2026-12-29", "13:00")).toBe("bad");
+    expect(needed("2026-12-28")).toBe("bad");
+    expect(needed("Friday", "17:00")).toBe("bad");
+    expect(needed("2027-01-01", "5 PM")).toBe("bad");
+  });
+
+  it("keeps the wish for one item with that item", () => {
+    const { request } = readRequest(
+      {
+        items: [
+          { product: 1, quantity: 1, note: " Less spicy " },
+          { product: 3, quantity: 1 },
+        ],
+      },
+      list,
+      settings,
+      fees,
+    );
+    expect(request.items.map((item) => item.note)).toEqual([
+      "Less spicy",
+      undefined,
+    ]);
   });
 
   it("ignores a phone number that is not one", () => {
@@ -310,5 +358,82 @@ describe("counted stock", () => {
     expect(request.items.map((item) => item.product.name)).toEqual(["Many"]);
     expect(soldOut).toEqual(["Gone"]);
     expect(tooFew).toEqual([{ name: "Few", left: 3 }]);
+  });
+});
+
+describe("showing pictures", () => {
+  const photo = { data: Buffer.from("x"), mimeType: "image/jpeg" };
+  const shown = [1, 2, 3, 4, 5].map((n) =>
+    product(`P${n}`, { imageUrl: "https://files.example/p" }),
+  );
+
+  it("sends at most three, once each, with our own price", async () => {
+    const { pictures, note } = await findPictures(
+      { products: [2, 2, 1, 0, -1, 1.5, "x", 77, 3, 4] },
+      shown,
+      "english",
+      async () => photo,
+    );
+    expect(pictures.map((p) => p.caption)).toEqual([
+      "P2\n৳200",
+      "P1\n৳200",
+      "P3\n৳200",
+    ]);
+    expect(note).toBeNull();
+  });
+
+  it("says so when a picture is missing, unreadable or no photo", async () => {
+    const { pictures, intro, note } = await findPictures(
+      { products: [1, 2, 3] },
+      [product("None"), ...shown],
+      "english",
+      async (id) => {
+        if (id === "P1") throw new Error("gone");
+        return { ...photo, mimeType: "image/webp" };
+      },
+    );
+    expect(pictures).toEqual([]);
+    expect(intro).toBe("");
+    expect(note).toContain("None, P1, P2");
+  });
+
+  it("asks which product when none was named", async () => {
+    const { intro } = await findPictures(
+      {},
+      shown,
+      "english",
+      async () => photo,
+    );
+    expect(intro).toBe("Which product would you like to see?");
+  });
+});
+
+describe("an order for another day", () => {
+  const order = {
+    neededAt: "2027-01-01T17:00",
+    items: draft().items.map((item) => ({ ...item, note: "Less spicy" })),
+  };
+
+  it("tells the model the date, and what the order says already", () => {
+    const prompt = buildOrderPrompt({
+      products: list,
+      isPartial: false,
+      settings,
+      open: draft(order),
+      decided: null,
+      now: new Date("2026-12-29T08:12:00Z"),
+    });
+    expect(prompt).toContain("now 2026-12-29 14:12");
+    expect(prompt).toContain("Fri 1 Jan = 2027-01-01");
+    expect(prompt).toContain("needed: 2027-01-01 17:00");
+    expect(prompt).toContain("(item note: Less spicy)");
+  });
+
+  it("is read back to the customer in their language", () => {
+    expect(reply(order)).toContain("Needed: Fri 1 Jan, 5:00 PM");
+    expect(reply(order)).toContain("\n   Less spicy\n");
+    expect(reply(order, "banglish")).toContain("Kokhon lagbe: Fri 1 Jan");
+    expect(reply(order, "bangla")).toContain("কখন লাগবে: Fri 1 Jan");
+    expect(reply({})).not.toContain("Needed");
   });
 });

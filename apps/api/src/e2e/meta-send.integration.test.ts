@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { db, reconcileChannelSpineConcurrentIndexes } from "@converra/database";
 import { sql } from "kysely";
 import { app } from "../app.js";
+import { env } from "../lib/env.js";
 import { hashPassword } from "../lib/password.js";
 import { aiOrchestratorService } from "../services/ai-agent/ai-orchestrator.service.js";
 import { SYSTEM_AI_USER_ID } from "../services/ai-agent/constants.js";
@@ -253,7 +254,7 @@ describe("Replying on Messenger (e2e)", () => {
         expect(await replies()).toHaveLength(1);
 
         // The AI answers the same way, as the AI.
-        await (
+        const deliver = (
           aiOrchestratorService as unknown as {
             deliverChannelReply: (
               target: {
@@ -264,20 +265,27 @@ describe("Replying on Messenger (e2e)", () => {
               },
               contactId: string,
               inboundMessageId: string,
-              reply: string,
+              part: {
+                content: string;
+                picture?: { reference: string; url: string };
+              },
+              index: number,
               db: unknown,
             ) => Promise<void>;
           }
-        ).deliverChannelReply(
-          {
-            provider: "meta_cloud",
-            companyId,
-            channelAccountId: accountId,
-            conversationId,
-          },
+        ).deliverChannelReply.bind(aiOrchestratorService);
+        const target = {
+          provider: "meta_cloud" as const,
+          companyId,
+          channelAccountId: accountId,
+          conversationId,
+        };
+        await deliver(
+          target,
           inbound.contact_id as string,
           inbound.id,
-          "Assalamu alaikum! Size M ache.",
+          { content: "Assalamu alaikum! Size M ache." },
+          0,
           tenantDb,
         );
         await drainOutbox();
@@ -318,6 +326,38 @@ describe("Replying on Messenger (e2e)", () => {
           sent_by_user_id: SYSTEM_AI_USER_ID,
         });
 
+        // A product picture: Messenger has no captions, so the name and price
+        // follow it. The same customer message gets it once.
+        const reference = `s3://${env.S3_BUCKET}/media/${companyId}/tea.jpg`;
+        const before = graph.length;
+        await deliver(
+          target,
+          inbound.contact_id as string,
+          inbound.id,
+          {
+            content: "Tea\n৳210 / pack",
+            picture: { reference, url: "https://files.example/tea.jpg" },
+          },
+          1,
+          tenantDb,
+        );
+        await drainOutbox();
+        const afterPicture = await replies();
+        expect(afterPicture).toHaveLength(4);
+        expect(afterPicture[3]).toMatchObject({
+          content: "Tea\n৳210 / pack",
+          status: "sent",
+        });
+        const pictureSends = graph
+          .slice(before)
+          .flatMap(({ body }) =>
+            body.message ? [JSON.parse(body.message)] : [],
+          );
+        expect(pictureSends).toHaveLength(2);
+        expect(pictureSends[0].attachment.type).toBe("image");
+        expect(pictureSends[0].attachment.payload.url).toContain("/tea.jpg");
+        expect(pictureSends[1].text).toBe("Tea\n৳210 / pack");
+
         // Two days later the window is closed: the send is refused, and why.
         await tenantDb
           .updateTable("messages")
@@ -327,7 +367,7 @@ describe("Replying on Messenger (e2e)", () => {
         const late = await send("Ar kichu lagbe?");
         expect(late.status).toBe(400);
         expect(JSON.stringify(await late.json())).toContain("24 hours");
-        expect(await replies()).toHaveLength(3);
+        expect(await replies()).toHaveLength(4);
       } finally {
         globalThis.fetch = realFetch;
         if (companyId) {

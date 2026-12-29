@@ -59,6 +59,7 @@ import {
   type PendingAttachment,
 } from "./media-gallery";
 import { QuickReplyPicker } from "./QuickReplyPicker";
+import { SalesMenuItems } from "./product/SalesMenuItems";
 import {
   filterQuickReplies,
   getActiveQuickReplyToken,
@@ -70,6 +71,8 @@ import { ScheduleMessagePopover } from "./ScheduleMessagePopover";
 // Lazy load emoji picker - only loaded when user opens it
 // This keeps the emoji data (~1200 lines) out of the initial bundle
 const EmojiInputPicker = lazy(() => import("./EmojiInputPicker"));
+const ProductPickerDialog = lazy(() => import("./product/ProductPickerDialog"));
+const InvoicePickerDialog = lazy(() => import("./product/InvoicePickerDialog"));
 
 /**
  * Skeleton loading state for the emoji picker
@@ -134,6 +137,8 @@ const TYPING_IDLE_MS = 3000; // Clear state after 3 seconds of no typing (no typ
 interface MessageComposerProps {
   conversationId: string | undefined;
   contactId: string | undefined;
+  /** The customer of this chat, whatever thread is open. None for a group. */
+  customerId?: string | null;
   replyToMessage: Message | null;
   onClearReply: () => void;
   onSendMessage: (
@@ -184,6 +189,7 @@ interface MessageComposerProps {
 function AcknowledgedMessageComposer({
   conversationId,
   contactId,
+  customerId,
   replyToMessage,
   onClearReply,
   onSendMessage,
@@ -227,6 +233,12 @@ function AcknowledgedMessageComposer({
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showSchedulePopover, setShowSchedulePopover] = useState(false);
+  const [showProducts, setShowProducts] = useState(false);
+  // Belongs to one chat, so another chat never shows it.
+  const [invoicing, setInvoicing] = useState<{
+    chatId: string | undefined;
+    orderId?: string;
+  } | null>(null);
   const [pendingAttachments, setPendingAttachments] = useState<
     PendingAttachment[]
   >([]);
@@ -331,20 +343,23 @@ function AcknowledgedMessageComposer({
     if (!canSchedule) setShowSchedulePopover(false);
   }, [canSchedule]);
 
-  // Text prepared elsewhere on the screen, such as an order summary. It joins
-  // what is already typed and is never sent by itself.
+  const addText = useCallback((text: string) => {
+    setMessage((current) =>
+      current.trim() ? `${current.trimEnd()}\n\n${text}` : text,
+    );
+    textareaRef.current?.focus();
+  }, []);
+
+  // Prepared elsewhere, such as an order summary or an invoice. Text joins what
+  // is already typed, and nothing is ever sent by itself.
   const pendingInsert = useComposerInsert((state) => state.pending);
   const clearInsert = useComposerInsert((state) => state.clear);
   useEffect(() => {
     if (!pendingInsert || pendingInsert.chatId !== contactId) return;
-    setMessage((current) =>
-      current.trim()
-        ? `${current.trimEnd()}\n\n${pendingInsert.text}`
-        : pendingInsert.text,
-    );
+    if ("text" in pendingInsert) addText(pendingInsert.text);
+    else setInvoicing({ chatId: contactId, orderId: pendingInsert.invoiceOf });
     clearInsert();
-    textareaRef.current?.focus();
-  }, [pendingInsert, contactId, clearInsert]);
+  }, [pendingInsert, contactId, clearInsert, addText]);
 
   // Focus textarea when reply is set
   useEffect(() => {
@@ -355,6 +370,7 @@ function AcknowledgedMessageComposer({
 
   useEffect(() => {
     setPendingAttachments([]);
+    setShowProducts(false);
     setSelectedMentions([]);
     setIsMentionPickerDismissed(false);
   }, [conversationId]);
@@ -1069,6 +1085,22 @@ function AcknowledgedMessageComposer({
                         </span>
                       </button>
                     )}
+                    {features.attachmentTypes.includes("image") && (
+                      <SalesMenuItems
+                        onProduct={() => {
+                          setShowAttachmentMenu(false);
+                          setShowProducts(true);
+                        }}
+                        onInvoice={
+                          customerId
+                            ? () => {
+                                setShowAttachmentMenu(false);
+                                setInvoicing({ chatId: contactId });
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
                     {features.attachmentTypes.includes("document") && (
                       <button
                         type="button"
@@ -1229,6 +1261,29 @@ function AcknowledgedMessageComposer({
         </div>
       </footer>
 
+      {showProducts && (
+        <Suspense fallback={null}>
+          <ProductPickerDialog
+            onClose={() => setShowProducts(false)}
+            onPicture={(file, caption) =>
+              setPendingAttachments([{ file, type: "image", caption }])
+            }
+            onText={addText}
+          />
+        </Suspense>
+      )}
+      {invoicing && customerId && invoicing.chatId === contactId && (
+        <Suspense fallback={null}>
+          <InvoicePickerDialog
+            customerId={customerId}
+            orderId={invoicing.orderId}
+            onClose={() => setInvoicing(null)}
+            onPicture={(file, caption) =>
+              setPendingAttachments([{ file, type: "image", caption }])
+            }
+          />
+        </Suspense>
+      )}
       {pendingAttachments.length > 0 && (
         <AttachmentPreviewDialog
           attachments={pendingAttachments}

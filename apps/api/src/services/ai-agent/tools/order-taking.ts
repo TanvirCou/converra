@@ -12,10 +12,16 @@ import {
   type Fulfilment,
   findChoice,
   findShort,
+  isNeededAt,
+  isPastNeed,
   isSoldOut,
   type ItemChoice,
+  neededText,
   type OrderDraft,
+  productText,
   type SalesSettings,
+  shopDay,
+  shopTime,
 } from "@converra/shared";
 import { hasActiveFeature } from "../../billing/entitlements.service.js";
 import { getSalesDb, type SalesContext } from "../../sales/context.js";
@@ -27,7 +33,10 @@ import {
   findOpenDraft,
   saveOrderDraft,
 } from "../../sales/order-drafts.service.js";
-import { getProducts } from "../../sales/products.service.js";
+import {
+  getProducts,
+  readProductPicture,
+} from "../../sales/products.service.js";
 import { getSalesSettings } from "../../sales/settings.service.js";
 import { normalizeBdPhoneNumber } from "../conversation/slot-filler.js";
 import { detectDeliveryZone } from "../ecommerce/delivery-rules.js";
@@ -37,6 +46,13 @@ import {
   type MerchantPromptContext,
   type SupportedLanguage,
 } from "../gemini/prompts.js";
+
+import {
+  type CustomerPicture,
+  lookAlikes,
+  picturePrompt,
+  pictureText,
+} from "./picture-match.js";
 
 type Product = Awaited<ReturnType<typeof getProducts>>[number];
 type Fees = Pick<
@@ -54,6 +70,13 @@ const DECISION_SHOWN_MS = 24 * 60 * 60_000;
 
 const SAVE = "save_order_request";
 const CANCEL = "cancel_order_request";
+const PICTURES = "send_product_pictures";
+/** More than this in one reply would flood the customer's chat. */
+const MAX_PICTURES = 3;
+/** What every channel shows as a photo. */
+const PHOTO_TYPES = ["image/jpeg", "image/png"];
+/** What the model can look at. */
+const READABLE_TYPES = [...PHOTO_TYPES, "image/webp"];
 
 const money = (value: number) => `৳${value.toLocaleString("en-US")}`;
 
@@ -62,13 +85,35 @@ interface ToolCall {
   args: Record<string, unknown>;
 }
 
+/** A picture for the customer, with its name and price underneath. */
+export interface ProductPicture {
+  name: string;
+  caption: string;
+  data: Buffer;
+  mimeType: string;
+}
+
+export interface PictureReply {
+  pictures: ProductPicture[];
+  /** What to say when the model wrote nothing itself. */
+  intro: string;
+  /** What could not be sent, for the customer to know. */
+  note: string | null;
+}
+
 export interface OrderTaking {
   prompt: string;
+  /** Names that must reach the customer as they are written. */
+  productNames: string[];
+  /** Our own pictures of what the customer's picture may show. */
+  ownPictures: ChatMessage[];
   /** Named charges that replace the ones of the connection. */
   deliveryFees: SalesSettings["deliveryFees"];
   tools: unknown[];
   /** The message for the customer, or null for a call that is not ours. */
   handle(call: ToolCall): Promise<string | null>;
+  /** The pictures the model wants to send, or null for another call. */
+  findPictures(call: ToolCall): Promise<PictureReply | null>;
 }
 
 /** Null when this workspace does not let the AI take orders. */
@@ -78,6 +123,7 @@ export async function loadOrderTaking(
   /** What was said lately, the newest last. */
   history: ChatMessage[],
   fees: Fees,
+  picture: CustomerPicture | null = null,
 ): Promise<OrderTaking | null> {
   if (!(await hasActiveFeature(companyId, "sales"))) return null;
   const scope = { companyId, db: getSalesDb(companyId) };
@@ -92,12 +138,22 @@ export async function loadOrderTaking(
   ]);
   const products = pickProducts(
     all,
-    history.map((message) => message.content).join("\n"),
+    [
+      ...history.map((message) => message.content),
+      pictureText(picture?.features ?? null),
+    ].join("\n"),
     open,
   );
   const language = customerLanguage(history);
+  const ownPictures = picture
+    ? await readOwnPictures(products, picture, (id) =>
+        readProductPicture(scope, id),
+      )
+    : [];
   return {
-    prompt: buildOrderPrompt({
+    ownPictures,
+    productNames: products.map((product) => product.name),
+    prompt: `${buildOrderPrompt({
       products,
       isPartial: products.length < all.length,
       settings,
@@ -106,12 +162,46 @@ export async function loadOrderTaking(
         decided && Date.now() - decided.decidedAt.getTime() < DECISION_SHOWN_MS
           ? decided
           : null,
-    }),
+    })}${picture ? picturePrompt(picture) : ""}`,
     deliveryFees: settings.deliveryFees,
     tools: [{ functionDeclarations: declarations(settings) }],
     handle: (call) =>
       handleCall(scope, contactId, call, language, products, settings, fees),
+    findPictures: async (call) =>
+      settings.aiPictures && call.name === PICTURES
+        ? findPictures(call.args, products, language, (id) =>
+            readProductPicture(scope, id),
+          )
+        : null,
   };
+}
+
+/** Shown to the model only, so it can tell the same thing from a similar one. */
+export async function readOwnPictures(
+  products: Product[],
+  picture: CustomerPicture,
+  read: (productId: string) => Promise<{ data: Buffer; mimeType: string }>,
+): Promise<ChatMessage[]> {
+  const likely = lookAlikes(products, picture.features).filter(
+    ({ product }) => product.imageUrl,
+  );
+  const found = await Promise.all(
+    likely.map(async ({ product, number }): Promise<ChatMessage[]> => {
+      const own = await read(product.id).catch(() => null);
+      if (!own || !READABLE_TYPES.includes(own.mimeType)) return [];
+      return [
+        {
+          role: "user",
+          content: `[From our system, not from the customer: our own picture of product ${number}, ${product.name}]`,
+          media: {
+            mimeType: own.mimeType,
+            base64Data: own.data.toString("base64"),
+          },
+        },
+      ];
+    }),
+  );
+  return found.flat();
 }
 
 /** An address or a phone number alone does not show the language. */
@@ -125,7 +215,9 @@ export const customerLanguage = (history: ChatMessage[]): SupportedLanguage =>
   );
 
 /** The products being talked about first, so a long list still has them. */
-export function pickProducts<T extends { id: string; name: string }>(
+export function pickProducts<
+  T extends { id: string; name: string; sku?: string | null },
+>(
   products: T[],
   recentText: string,
   open: Pick<OrderDraft, "items"> | null = null,
@@ -136,6 +228,7 @@ export function pickProducts<T extends { id: string; name: string }>(
   const ordered = new Set(open?.items.map((item) => item.productId));
   const score = (product: T) =>
     (ordered.has(product.id) ? 100 : 0) +
+    (product.sku && said.includes(product.sku.toLowerCase()) ? 10 : 0) +
     product.name
       .toLowerCase()
       .split(/[^\p{L}\p{M}\p{N}]+/u)
@@ -153,10 +246,14 @@ const WAYS: Record<Fulfilment, string> = {
   dine_in: "dine_in (eating at a table here)",
 };
 
-function describeProduct(product: Product, index: number): string {
+function describeProduct(
+  product: Product,
+  index: number,
+  withPictures: boolean,
+): string {
   const unit = product.unit ? ` per ${product.unit}` : "";
   return [
-    `${index + 1}. ${product.name}: ${
+    `${index + 1}. ${product.name}${product.sku ? ` (code ${product.sku})` : ""}: ${
       product.priceBdt === null
         ? "price not set, the team will tell it"
         : `${money(product.priceBdt)}${unit}`
@@ -177,23 +274,43 @@ function describeProduct(product: Product, index: number): string {
       : product.stockQty !== null && product.stockQty <= FEW_LEFT
         ? [`only ${product.stockQty} left`]
         : []),
+    ...(withPictures && product.imageUrl ? ["has a picture"] : []),
   ].join("; ");
 }
 
 function describeOrder(draft: OrderDraft): string {
   return [
     draft.items
-      .map((item) => `${item.quantity} x ${item.sourceProductName}`)
+      .map(
+        (item) =>
+          `${item.quantity} x ${item.sourceProductName}${item.note ? ` (item note: ${item.note})` : ""}`,
+      )
       .join(", "),
     draft.fulfilment,
     draft.tableName && `table ${draft.tableName}`,
     draft.address && `address: ${draft.address}`,
     draft.phone && `phone: ${draft.phone}`,
+    draft.neededAt && `needed: ${draft.neededAt.replace("T", " ")}`,
     draft.note && `note: ${draft.note}`,
   ]
     .filter(Boolean)
     .join("; ");
 }
+
+const PICTURE_RULES = `
+Rules for pictures:
+- When the customer asks to see a product or asks for its photo, call ${PICTURES}. Our system sends the picture with the name and price under it.
+- Send pictures only when the customer asks for them, at most ${MAX_PICTURES} at a time. Do not send the same picture again unless they ask again.
+- Only a product marked "has a picture" has one. For any other, say that there is no picture of it yet. Never promise one, and never write a link to a picture.
+- Write a short sentence in the same reply, and answer anything else they asked there.
+`;
+
+/** Models are poor at weekdays, so "Friday" is looked up here. */
+const calendar = (now: Date) =>
+  Array.from({ length: 8 }, (_, i) => {
+    const day = shopDay(now, i);
+    return `${neededText(day)} = ${day}`;
+  }).join(", ");
 
 export function buildOrderPrompt(input: {
   products: Product[];
@@ -201,8 +318,16 @@ export function buildOrderPrompt(input: {
   settings: SalesSettings;
   open: OrderDraft | null;
   decided: { approved: boolean; orderNumber: string | null } | null;
+  now?: Date;
 }): string {
-  const { products, isPartial, settings, open, decided } = input;
+  const {
+    products,
+    isPartial,
+    settings,
+    open,
+    decided,
+    now = new Date(),
+  } = input;
   const { fulfilments } = BUSINESS_TYPES[settings.businessType ?? "general"];
   const state = open
     ? `The customer has an order request that our team has not confirmed yet: ${describeOrder(open)}.`
@@ -213,9 +338,10 @@ export function buildOrderPrompt(input: {
         : "The customer has no order request yet.";
   return `### 🛒 OUR PRODUCTS AND TAKING ORDERS:
 These are our products with today's prices. They are verified facts:
-${products.map(describeProduct).join("\n")}
+${products.map((product, index) => describeProduct(product, index, settings.aiPictures)).join("\n")}
 ${isPartial ? "This is a part of our list. If a customer asks for something that is not here, say that a team member will check.\n" : "We sell nothing else. Never offer or price anything that is not on this list.\n"}
 How customers get it: ${fulfilments.map((way) => WAYS[way]).join(", ")}.
+The time here is now ${shopTime(now).replace("T", " ")}. The next days: ${calendar(now)}.
 ${state}
 
 Rules for orders:
@@ -223,9 +349,12 @@ Rules for orders:
 - A question about price, stock or delivery is not an order. Answer it from the list and do not call ${SAVE}.
 - When the customer adds, removes or changes something, or gives an address, phone number, table or choice for their open order request, call ${SAVE} again with ALL items of the order.
 - Pass only what the customer said. Never make up a quantity, choice, name, phone number or address. If they gave no quantity for one item, it is 1.
+- When the customer says when they need it, pass needed_date and needed_time. Pass the day alone when they gave no time, and ask for the time once. Do not ask when they need it if they did not bring it up.
+- A wish for one item, such as less spicy or the words on a cake, is the note of that item. A wish for the whole order is the note of the order.
 - When the customer no longer wants the open order request, call ${CANCEL}.
 - You can NOT confirm an order. Never say that an order is confirmed, placed, booked or on its way. A team member checks every order request and confirms it.
-- Never say that a payment was received. Pass what the customer says about it as payment_claim.\n\n`;
+- Never say that a payment was received. Pass what the customer says about it as payment_claim.
+${settings.aiPictures ? PICTURE_RULES : ""}\n`;
 }
 
 function declarations(settings: SalesSettings) {
@@ -263,6 +392,11 @@ function declarations(settings: SalesSettings) {
                     required: ["option", "choice"],
                   },
                 },
+                note: {
+                  type: "string",
+                  description:
+                    "A wish for this item only, in the words of the customer, such as less spicy or the text on a cake.",
+                },
               },
               required: ["product", "quantity"],
             },
@@ -289,10 +423,19 @@ function declarations(settings: SalesSettings) {
           ...(fulfilments.includes("dine_in") && {
             table: { type: "string", description: "Table name or number." },
           }),
-          note: {
+          needed_date: {
             type: "string",
             description:
-              "Other wishes for this order, such as a delivery time.",
+              'The day the customer needs it, as YYYY-MM-DD. "now" when they had named a day and want it as soon as possible after all. Leave it out when they said nothing about it.',
+          },
+          needed_time: {
+            type: "string",
+            description:
+              "The time they need it, as HH:MM on a 24-hour clock. Always together with needed_date.",
+          },
+          note: {
+            type: "string",
+            description: "Other wishes for the whole order.",
           },
           payment_claim: {
             type: "string",
@@ -309,6 +452,26 @@ function declarations(settings: SalesSettings) {
         "Withdraw the open order request, when the customer no longer wants it.",
       parameters: { type: "object", properties: {} },
     },
+    ...(settings.aiPictures
+      ? [
+          {
+            name: PICTURES,
+            description:
+              "Send the customer the pictures of products they asked to see.",
+            parameters: {
+              type: "object",
+              properties: {
+                products: {
+                  type: "array",
+                  description: `The numbers of the products in the list, at most ${MAX_PICTURES}.`,
+                  items: { type: "integer" },
+                },
+              },
+              required: ["products"],
+            },
+          },
+        ]
+      : []),
   ];
 }
 
@@ -319,17 +482,37 @@ const said = (value: unknown, max: number): string | undefined =>
 const same = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** Undefined leaves the time as it was; null means as soon as possible. */
+function readNeededAt(
+  args: Record<string, unknown>,
+  now: Date,
+): { neededAt?: string | null; isBadTime: boolean } {
+  const day = said(args.needed_date, 20);
+  const time = said(args.needed_time, 20);
+  if (day?.toLowerCase() === "now") return { neededAt: null, isBadTime: false };
+  if (!day && !time) return { isBadTime: false };
+  const value = [day ?? shopDay(now), time?.padStart(5, "0")]
+    .filter(Boolean)
+    .join("T");
+  return isNeededAt(value) && !isPastNeed(value, now)
+    ? { neededAt: value, isBadTime: false }
+    : { isBadTime: true };
+}
+
 /** The model's words checked against the list: it may name only what exists. */
 export function readRequest(
   args: Record<string, unknown>,
   products: Product[],
   settings: Pick<SalesSettings, "deliveryFees" | "businessType">,
   fees: Fees,
+  now = new Date(),
 ): {
   request: DraftRequest;
   soldOut: string[];
   tooFew: { name: string; left: number }[];
   notOffered: string[];
+  /** The time they gave is over, or is no time at all. */
+  isBadTime: boolean;
 } {
   const soldOut: string[] = [];
   const notOffered: string[] = [];
@@ -374,6 +557,7 @@ export function readRequest(
       product,
       quantity,
       choices: choices.filter((choice) => findChoice(product.options, choice)),
+      note: said(item.note, 300),
     });
   }
 
@@ -385,11 +569,13 @@ export function readRequest(
   const address = said(args.address, 500);
   const area = said(args.delivery_area, 60);
   const phone = normalizeBdPhoneNumber(said(args.phone, 40));
+  const { neededAt, isBadTime } = readNeededAt(args, now);
   const { fulfilments } = BUSINESS_TYPES[settings.businessType ?? "general"];
   return {
     soldOut,
     tooFew: short.map((p) => ({ name: p.name, left: p.stockQty ?? 0 })),
     notOffered,
+    isBadTime,
     request: {
       items: items.filter(
         (item) => !short.some((p) => p.id === item.product.id),
@@ -401,6 +587,7 @@ export function readRequest(
       tableName: said(args.table, 60),
       deliveryFeeBdt: feeFor(settings.deliveryFees, fees, area, address),
       note: said(args.note, 1000),
+      neededAt,
       paymentClaim: said(args.payment_claim, 300),
     },
   };
@@ -428,6 +615,47 @@ function feeFor(
         : null;
 }
 
+/** Picks from the list, so only a product of this workspace can be sent. */
+export async function findPictures(
+  args: Record<string, unknown>,
+  products: Product[],
+  language: SupportedLanguage,
+  read: (productId: string) => Promise<{ data: Buffer; mimeType: string }>,
+): Promise<PictureReply> {
+  const words = WORDS[language === "mixed" ? "bangla" : language];
+  const numbers = Array.isArray(args.products) ? args.products : [];
+  const chosen = [...new Set(numbers.map(Number))]
+    .flatMap((number) => products[number - 1] ?? [])
+    .slice(0, MAX_PICTURES);
+  if (chosen.length === 0) {
+    return { pictures: [], intro: words.whichPicture, note: null };
+  }
+  const missing: string[] = [];
+  const found = await Promise.all(
+    chosen.map(async (product): Promise<ProductPicture[]> => {
+      const picture = product.imageUrl
+        ? await read(product.id).catch(() => null)
+        : null;
+      if (picture && PHOTO_TYPES.includes(picture.mimeType)) {
+        const { name } = product;
+        return [{ name, caption: productText(product), ...picture }];
+      }
+      missing.push(product.name);
+      return [];
+    }),
+  );
+  const pictures = found.flat();
+  return {
+    pictures,
+    intro: pictures.length > 0 ? words.pictures : "",
+    note: missing.length > 0 ? words.noPicture(missing.join(", ")) : null,
+  };
+}
+
+/** For a picture that was announced and then could not be sent. */
+export const pictureFailed = (language: SupportedLanguage, name: string) =>
+  WORDS[language === "mixed" ? "bangla" : language].noPicture(name);
+
 async function handleCall(
   scope: Pick<SalesContext, "companyId" | "db">,
   contactId: string,
@@ -444,7 +672,7 @@ async function handleCall(
       : words.nothingToCancel;
   }
   if (call.name !== SAVE) return null;
-  const { request, soldOut, tooFew, notOffered } = readRequest(
+  const { request, soldOut, tooFew, notOffered, isBadTime } = readRequest(
     call.args,
     products,
     settings,
@@ -454,6 +682,7 @@ async function handleCall(
     ...(soldOut.length > 0 ? [words.soldOut(soldOut.join(", "))] : []),
     ...tooFew.map(({ name, left }) => words.tooFew(name, left)),
     ...(notOffered.length > 0 ? [words.notOffered(notOffered.join(", "))] : []),
+    ...(isBadTime ? [words.badTime] : []),
   ];
   // Nothing on the list was named, so the open order stays as it is.
   if (request.items.length === 0) {
@@ -474,6 +703,8 @@ interface Words {
   savedAddress: string;
   phone: string;
   table: string;
+  needed: string;
+  badTime: string;
   pickup: string;
   priceLater: string;
   need: (things: string) => string;
@@ -486,6 +717,9 @@ interface Words {
   tooFew: (name: string, left: number) => string;
   notOffered: (names: string) => string;
   whatElse: string;
+  pictures: string;
+  noPicture: (names: string) => string;
+  whichPicture: string;
 }
 
 const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
@@ -499,6 +733,9 @@ const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
       "Apnar ager thikanay pathano hobe. Onno thikana hole ekhane likhun.",
     phone: "Phone",
     table: "Table",
+    needed: "Kokhon lagbe",
+    badTime:
+      "Dukkhito, order ta kokhon lagbe bujhte pari nai, ba oi shomoy par hoye geche. Din ar shomoy ta abar bolben?",
     pickup: "Apni nije eshe niben.",
     priceLater: "dam team janabe",
     need: (things) => `Order ta complete korte ar lagbe: ${things}.`,
@@ -523,6 +760,10 @@ const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
       `Dukkhito, ${name} ekhon ${left} ta ache, tai eta order e likhi nai. Koyta nite chan bolben?`,
     notOffered: (names) => `Dukkhito, eta amader list e nei: ${names}.`,
     whatElse: "Apni kon product ta koyta nite chan, bolben?",
+    pictures: "Ji, chobi pathacchi.",
+    noPicture: (names) =>
+      `Dukkhito, eitar chobi ekhon pathate parchi na: ${names}.`,
+    whichPicture: "Apni kon product er chobi dekhte chan, bolben?",
   },
   bangla: {
     got: "জি, আপনার অর্ডার রিকোয়েস্ট লিখে নিয়েছি:",
@@ -533,6 +774,9 @@ const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
     savedAddress: "আপনার আগের ঠিকানায় পাঠানো হবে। অন্য ঠিকানা হলে এখানে লিখুন।",
     phone: "ফোন",
     table: "টেবিল",
+    needed: "কখন লাগবে",
+    badTime:
+      "দুঃখিত, অর্ডারটি কখন লাগবে বুঝতে পারিনি, বা সেই সময় পার হয়ে গেছে। দিন আর সময়টি আবার বলবেন?",
     pickup: "আপনি নিজে এসে নেবেন।",
     priceLater: "দাম টিম জানাবে",
     need: (things) => `অর্ডারটি সম্পূর্ণ করতে আর লাগবে: ${things}।`,
@@ -556,6 +800,9 @@ const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
       `দুঃখিত, ${name} এখন ${left}টি আছে, তাই এটি অর্ডারে লিখিনি। কয়টি নিতে চান, বলবেন?`,
     notOffered: (names) => `দুঃখিত, এটি আমাদের লিস্টে নেই: ${names}।`,
     whatElse: "আপনি কোন প্রোডাক্ট কয়টি নিতে চান, বলবেন?",
+    pictures: "জি, ছবি পাঠাচ্ছি।",
+    noPicture: (names) => `দুঃখিত, এটির ছবি এখন পাঠাতে পারছি না: ${names}।`,
+    whichPicture: "আপনি কোন প্রোডাক্টের ছবি দেখতে চান, বলবেন?",
   },
   english: {
     got: "I have written down your order request:",
@@ -567,6 +814,9 @@ const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
       "It goes to your earlier address. Write here if it should go elsewhere.",
     phone: "Phone",
     table: "Table",
+    needed: "Needed",
+    badTime:
+      "Sorry, I did not understand when you need it, or that time is already over. Which day and time would you like?",
     pickup: "You will collect it yourself.",
     priceLater: "our team will tell you the price",
     need: (things) => `To complete it, please send: ${things}.`,
@@ -590,6 +840,10 @@ const WORDS: Record<Exclude<SupportedLanguage, "mixed">, Words> = {
       `Sorry, only ${left} of ${name} left, so I did not write it down. How many would you like?`,
     notOffered: (names) => `Sorry, we do not have this: ${names}.`,
     whatElse: "Which product would you like, and how many?",
+    pictures: "Sure, here is the picture.",
+    noPicture: (names) =>
+      `Sorry, I cannot send a picture of this right now: ${names}.`,
+    whichPicture: "Which product would you like to see?",
   },
 };
 
@@ -609,13 +863,14 @@ export function orderReply(
   );
   return [
     words.got,
-    ...draft.items.map((item) =>
+    ...draft.items.flatMap((item) => [
       item.unitPriceBdt === null
         ? `• ${item.quantity} x ${item.sourceProductName} (${words.priceLater})`
         : `• ${item.quantity} x ${item.sourceProductName} = ${money(
             Math.round(item.quantity * item.unitPriceBdt * 100) / 100,
           )}`,
-    ),
+      ...(item.note ? [`   ${item.note}`] : []),
+    ]),
     ...(delivery && draft.deliveryFeeBdt !== null
       ? [`${words.delivery}: ${money(draft.deliveryFeeBdt)}`]
       : []),
@@ -633,6 +888,9 @@ export function orderReply(
     ...(delivery && draft.phone ? [`${words.phone}: ${draft.phone}`] : []),
     ...(draft.tableName ? [`${words.table}: ${draft.tableName}`] : []),
     ...(draft.fulfilment === "pickup" ? [words.pickup] : []),
+    ...(draft.neededAt
+      ? [`${words.needed}: ${neededText(draft.neededAt)}`]
+      : []),
     "",
     asks.length > 0 ? words.need(asks.join(", ")) : words.willConfirm,
   ].join("\n");

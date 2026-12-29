@@ -1,3 +1,4 @@
+import { useCustomerWords } from "@/sales/business-type";
 import React, { useState, useRef } from "react";
 import * as XLSX from "xlsx";
 import {
@@ -30,6 +31,7 @@ import { GoogleMapLogo, OpenStreetMapLogo } from "@/sales/components/ui/MapLogos
 import Link from "@/sales/compat/link";
 
 export default function ImportManagerClient() {
+  const say = useCustomerWords();
   const [geocodeEngine, setGeocodeEngine] = useState<"BOTH" | "GOOGLE" | "GEOAPIFY">("BOTH");
   const [isParsing, setIsParsing] = useState(false);
   const [parseProgress, setParseProgress] = useState<string>("");
@@ -632,7 +634,7 @@ export default function ImportManagerClient() {
             Excel & CSV Order Import
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Automated location geocoding, business deduplication, and order synchronization.
+            {say("Automated location geocoding, business deduplication, and order synchronization.")}
           </p>
         </div>
 
@@ -682,13 +684,13 @@ export default function ImportManagerClient() {
               </p>
             </div>
             <div className="p-3 rounded-xl bg-white/70 dark:bg-slate-900/60 border border-brand-200 dark:border-brand-900/40">
-              <span className="text-xs text-slate-500 dark:text-slate-400">New Businesses Added</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{say("New Businesses Added")}</span>
               <p className="text-xl font-bold text-brand-700 dark:text-brand-400">
                 {commitResult.newBusinessesCount}
               </p>
             </div>
             <div className="p-3 rounded-xl bg-white/70 dark:bg-slate-900/60 border border-brand-200 dark:border-brand-900/40">
-              <span className="text-xs text-slate-500 dark:text-slate-400">Existing Businesses Linked</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{say("Existing Businesses Linked")}</span>
               <p className="text-xl font-bold text-purple-600 dark:text-purple-400">
                 {commitResult.linkedBusinessesCount}
               </p>
@@ -916,7 +918,7 @@ export default function ImportManagerClient() {
             </h3>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
               {parseProgress ||
-                "Upload and synchronize orders directly with automated geocoding & business linking."}
+                say("Upload and synchronize orders directly with automated geocoding & business linking.")}
             </p>
 
             {/* ── Required Columns Guide Card ─────────────────────────────── */}
@@ -1042,7 +1044,7 @@ export default function ImportManagerClient() {
           </div>
 
           <div className="p-4 rounded-2xl glass-card border">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Unique Businesses</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{say("Unique Businesses")}</span>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-2xl font-extrabold text-brand-700 dark:text-brand-400">
                 {summary.uniqueBusinesses}
@@ -1155,7 +1157,7 @@ export default function ImportManagerClient() {
                 <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-200 dark:border-slate-800">
                   <tr>
                     <th className="py-3 px-4">#</th>
-                    <th className="py-3 px-4">Business</th>
+                    <th className="py-3 px-4">{say("Business")}</th>
                     <th className="py-3 px-4">Location (Excel)</th>
                     <th className="py-3 px-4">Resolved Address</th>
                     <th className="py-3 px-4">Order Value</th>
@@ -1506,13 +1508,13 @@ export default function ImportManagerClient() {
               </p>
               <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400 leading-relaxed text-[11px] sm:text-xs">
                 <li>
-                  Orders and business records are completely preserved in the CRM & database.
+                  {say("Orders and business records are completely preserved in the CRM & database.")}
                 </li>
                 <li>
                   Unmapped records will appear as <strong>&quot;Needs Location&quot;</strong> and will not show on map views until coordinates are assigned.
                 </li>
                 <li>
-                  You can assign addresses manually anytime from the business profile or the table below.
+                  {say("You can assign addresses manually anytime from the business profile or the table below.")}
                 </li>
               </ul>
             </div>

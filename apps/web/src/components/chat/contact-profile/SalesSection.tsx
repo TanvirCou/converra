@@ -1,4 +1,8 @@
-import type { BusinessListItem, ContactSalesSummary } from "@converra/shared";
+import type {
+  BusinessListItem,
+  ContactSalesSummary,
+  SalesSettings,
+} from "@converra/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -17,6 +21,7 @@ import {
 } from "@/sales/api";
 import { salesPath } from "@/sales/compat/paths";
 import { BalanceLabel } from "@/sales/components/payments/BalanceLabel";
+import { customerWords, type Say } from "@/sales/customer-words";
 import { NewOrderButton } from "../order/NewOrderButton";
 
 /** The customer's sales record next to their chat. */
@@ -45,7 +50,16 @@ export function SalesSection({
     enabled: available,
     staleTime: 0,
   });
+  // The same answer the sales screens keep.
+  const { data: settings } = useQuery({
+    queryKey: ["sales", activeWorkspace?.id, "getSalesSettings"],
+    queryFn: () => salesQuery<SalesSettings>("getSalesSettings"),
+    enabled: available,
+    staleTime: 60_000,
+  });
   if (!available) return null;
+
+  const say = customerWords(settings?.businessType);
 
   const canAdd = can("can_add_customers");
   const canEdit = can("can_edit_customers");
@@ -135,10 +149,10 @@ export function SalesSection({
                 variant="ghost"
                 disabled={busy}
                 onClick={() =>
-                  run(() => unlinkContact(contactId), "Business unlinked.")
+                  run(() => unlinkContact(contactId), say("Business unlinked."))
                 }
               >
-                Unlink business
+                {say("Unlink business")}
               </Button>
             ) : (
               <div className="space-y-2">
@@ -150,7 +164,7 @@ export function SalesSection({
                   onClick={() =>
                     run(
                       () => linkBusinessToContact(business.id, contactId),
-                      "Business linked.",
+                      say("Business linked."),
                     )
                   }
                 >
@@ -162,7 +176,9 @@ export function SalesSection({
       )}
       {data && !business && (
         <div className="space-y-3">
-          <p className={muted}>No business is linked to this contact.</p>
+          <p className={muted}>
+            {say("No business is linked to this contact.")}
+          </p>
           {(canAdd || canEdit) && (
             <div className="flex flex-wrap gap-2">
               {canAdd && (
@@ -173,11 +189,11 @@ export function SalesSection({
                   onClick={() =>
                     run(
                       () => createBusinessFromContact(contactId),
-                      "Business created.",
+                      say("Business created."),
                     )
                   }
                 >
-                  Create business
+                  {say("Create business")}
                 </Button>
               )}
               {canEdit && (
@@ -194,11 +210,12 @@ export function SalesSection({
           )}
           {picking && (
             <BusinessPicker
+              say={say}
               disabled={busy}
               onPick={(id) =>
                 run(
                   () => linkBusinessToContact(id, contactId),
-                  "Business linked.",
+                  say("Business linked."),
                 )
               }
             />
@@ -210,9 +227,11 @@ export function SalesSection({
 }
 
 function BusinessPicker({
+  say,
   disabled,
   onPick,
 }: {
+  say: Say;
   disabled: boolean;
   onPick: (businessId: string) => void;
 }) {
@@ -234,12 +253,12 @@ function BusinessPicker({
       <Input
         type="search"
         placeholder="Search name, phone or area"
-        aria-label="Search businesses"
+        aria-label={say("Search businesses")}
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
       {data?.length === 0 && (
-        <p className="text-xs text-gray-500">No business matches.</p>
+        <p className="text-xs text-gray-500">{say("No business matches.")}</p>
       )}
       <ul>
         {data?.slice(0, 8).map((business) => (

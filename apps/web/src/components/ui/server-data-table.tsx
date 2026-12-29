@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
+import { useIsMobile } from "@/hooks/ui/useMediaQuery";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Input } from "./input";
@@ -53,6 +54,8 @@ export interface ServerDataTableProps<TData> {
   onRetry?: () => void;
   getRowId?: (row: TData) => string;
   renderSubRow?: (row: TData) => ReactNode;
+  /** One row as a card, shown on phones in place of the table. */
+  renderCard?: (row: TData) => ReactNode;
   tableLabel: string;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -97,6 +100,7 @@ export function ServerDataTable<TData>({
   onRetry,
   getRowId,
   renderSubRow,
+  renderCard,
   tableLabel,
   emptyTitle,
   emptyDescription,
@@ -108,6 +112,7 @@ export function ServerDataTable<TData>({
 }: ServerDataTableProps<TData>) {
   const { t } = useTranslation();
 
+  const isMobile = useIsMobile();
   const searchId = useId();
   const [searchDraft, setSearchDraft] = useState(search?.value ?? "");
   const searchValue = search?.value ?? "";
@@ -158,6 +163,48 @@ export function ServerDataTable<TData>({
     },
   });
 
+  // Said in place of the rows, when there are none to show.
+  const notice = error ? (
+    <>
+      <p className="text-sm font-semibold text-red-700 dark:text-red-300">
+        Could not load {tableLabel.toLowerCase()}
+      </p>
+      <p className="mt-1 text-xs text-[#6f827e] dark:text-dark-text-secondary">
+        {error.message}
+      </p>
+      {onRetry && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRetry}
+          className="mt-4 gap-2"
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          {t("table.tryAgain", "Try again")}
+        </Button>
+      )}
+    </>
+  ) : (
+    <>
+      <p className="text-sm font-semibold text-[#263b36] dark:text-dark-text-primary">
+        {emptyTitle ?? t("table.emptyTitle", "Nothing here yet")}
+      </p>
+      <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#6f827e] dark:text-dark-text-secondary">
+        {emptyDescription ??
+          t("table.emptyDescription", "Try adjusting your search or filters.")}
+      </p>
+      {emptyAction && (
+        <div className="mt-4 flex justify-center">{emptyAction}</div>
+      )}
+    </>
+  );
+  const rows = table.getRowModel().rows;
+  // A phone is narrower than the table, so a notice centred in the table would
+  // sit off screen, and rows read better as cards.
+  const showsNotice = isMobile && !isLoading && (!!error || !rows.length);
+  const showsCards = isMobile && !!renderCard && !showsNotice;
+
   return (
     <section
       className={cn(
@@ -175,7 +222,9 @@ export function ServerDataTable<TData>({
       {(search || toolbarLeading || toolbarActions) && (
         <div
           className={cn(
-            "flex shrink-0 flex-col gap-2.5 border-b border-[#ddeeea] bg-[#fbfcfb] sm:flex-row sm:items-center dark:border-dark-border dark:bg-dark-secondary/40",
+            "flex shrink-0 gap-2.5 border-b border-[#ddeeea] bg-[#fbfcfb] dark:border-dark-border dark:bg-dark-secondary/40",
+            // Without a search box, title and actions share a row on phones too.
+            search ? "flex-col sm:flex-row sm:items-center" : "items-center",
             density === "compact" ? "px-3 py-2.5" : "p-3",
           )}
         >
@@ -220,141 +269,143 @@ export function ServerDataTable<TData>({
       )}
 
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-        <table
-          className={cn(
-            "w-full min-w-[48rem] border-separate border-spacing-0 text-left",
-            tableClassName,
-          )}
-        >
-          <caption className="sr-only">{tableLabel}</caption>
-          <thead className="sticky top-0 z-20">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <th
-                    key={header.id}
-                    scope="col"
-                    style={{ width: header.getSize() }}
-                    className={cn(
-                      "border-b border-[#cfe8e2] bg-[#eaf4f2]/95 px-4 text-[10px] font-bold uppercase tracking-[0.13em] text-[#5e6f6b] backdrop-blur dark:border-dark-border dark:bg-dark-tertiary/95 dark:text-dark-text-secondary",
-                      density === "compact" ? "py-2.5" : "py-3",
-                    )}
+        {showsNotice ? (
+          <div className="flex min-h-full flex-col items-center justify-center px-6 py-10 text-center">
+            {notice}
+          </div>
+        ) : showsCards ? (
+          <ul aria-label={tableLabel} className="space-y-3 p-3">
+            {isLoading
+              ? Array.from({ length: 5 }).map((_, index) => (
+                  <li
+                    key={`loading-card-${index}`}
+                    className="space-y-2.5 rounded-xl border border-[#d5eae5] bg-white p-4 dark:border-dark-border dark:bg-dark-elevated"
                   >
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </th>
+                    <Skeleton className="h-4 w-3/4 rounded" />
+                    <Skeleton className="h-3 w-1/2 rounded" />
+                  </li>
+                ))
+              : rows.map((row) => (
+                  <li
+                    key={row.id}
+                    className="rounded-xl border border-[#d5eae5] bg-white shadow-xs dark:border-dark-border dark:bg-dark-elevated"
+                  >
+                    {renderCard(row.original)}
+                  </li>
                 ))}
-              </tr>
-            ))}
-          </thead>
-          <tbody>
-            {isLoading ? (
-              Array.from({
-                length: Math.min(pagination.pageSize, 8),
-              }).map((_, rowIndex) => (
-                <tr key={`loading-row-${rowIndex}`}>
-                  {columns.map((_, columnIndex) => (
-                    <td
-                      key={`loading-cell-${rowIndex}-${columnIndex}`}
+          </ul>
+        ) : (
+          <table
+            className={cn(
+              "w-full min-w-[48rem] border-separate border-spacing-0 text-left",
+              tableClassName,
+            )}
+          >
+            <caption className="sr-only">{tableLabel}</caption>
+            <thead className="sticky top-0 z-20">
+              {table.getHeaderGroups().map((headerGroup) => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => (
+                    <th
+                      key={header.id}
+                      scope="col"
+                      style={{ width: header.getSize() }}
                       className={cn(
-                        "border-b border-[#eaf4f2] px-4 dark:border-dark-border",
-                        density === "compact" ? "py-2.5" : "py-3.5",
+                        "border-b border-[#cfe8e2] bg-[#eaf4f2]/95 px-4 text-[10px] font-bold uppercase tracking-[0.13em] text-[#5e6f6b] backdrop-blur dark:border-dark-border dark:bg-dark-tertiary/95 dark:text-dark-text-secondary",
+                        density === "compact" ? "py-2.5" : "py-3",
                       )}
                     >
-                      <Skeleton
-                        className={cn(
-                          "h-4 rounded",
-                          columnIndex === 0 ? "w-3/4" : "w-1/2",
-                        )}
-                      />
-                    </td>
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
+                    </th>
                   ))}
                 </tr>
-              ))
-            ) : error ? (
-              <tr>
-                <td colSpan={columns.length} className="h-56 px-6 text-center">
-                  <p className="text-sm font-semibold text-red-700 dark:text-red-300">
-                    Could not load {tableLabel.toLowerCase()}
-                  </p>
-                  <p className="mt-1 text-xs text-[#6f827e] dark:text-dark-text-secondary">
-                    {error.message}
-                  </p>
-                  {onRetry && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={onRetry}
-                      className="mt-4 gap-2"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      {t("table.tryAgain", "Try again")}
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ) : table.getRowModel().rows.length ? (
-              table.getRowModel().rows.map((row) => {
-                const subRow = renderSubRow?.(row.original);
-                return (
-                  <Fragment key={row.id}>
-                    <tr className="group transition-colors hover:bg-[#f4f9f8] dark:hover:bg-dark-tertiary/45">
-                      {row.getVisibleCells().map((cell) => (
-                        <td
-                          key={cell.id}
+              ))}
+            </thead>
+            <tbody>
+              {isLoading ? (
+                Array.from({
+                  length: Math.min(pagination.pageSize, 8),
+                }).map((_, rowIndex) => (
+                  <tr key={`loading-row-${rowIndex}`}>
+                    {columns.map((_, columnIndex) => (
+                      <td
+                        key={`loading-cell-${rowIndex}-${columnIndex}`}
+                        className={cn(
+                          "border-b border-[#eaf4f2] px-4 dark:border-dark-border",
+                          density === "compact" ? "py-2.5" : "py-3.5",
+                        )}
+                      >
+                        <Skeleton
                           className={cn(
-                            "border-b border-[#eaf4f2] px-4 align-middle text-sm last:text-right dark:border-dark-border",
-                            density === "compact" ? "py-2.5" : "py-3.5",
+                            "h-4 rounded",
+                            columnIndex === 0 ? "w-3/4" : "w-1/2",
                           )}
-                        >
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext(),
-                          )}
-                        </td>
-                      ))}
-                    </tr>
-                    {subRow && (
-                      <tr>
-                        <td
-                          colSpan={row.getVisibleCells().length}
-                          className="border-b border-[#cfe8e2] bg-[#f8faf8] px-4 py-4 text-left dark:border-dark-border dark:bg-dark-tertiary/35"
-                        >
-                          {subRow}
-                        </td>
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : error ? (
+                <tr>
+                  <td
+                    colSpan={columns.length}
+                    className="h-56 px-6 text-center"
+                  >
+                    {notice}
+                  </td>
+                </tr>
+              ) : rows.length ? (
+                rows.map((row) => {
+                  const subRow = renderSubRow?.(row.original);
+                  return (
+                    <Fragment key={row.id}>
+                      <tr className="group transition-colors hover:bg-[#f4f9f8] dark:hover:bg-dark-tertiary/45">
+                        {row.getVisibleCells().map((cell) => (
+                          <td
+                            key={cell.id}
+                            className={cn(
+                              "border-b border-[#eaf4f2] px-4 align-middle text-sm last:text-right dark:border-dark-border",
+                              density === "compact" ? "py-2.5" : "py-3.5",
+                            )}
+                          >
+                            {flexRender(
+                              cell.column.columnDef.cell,
+                              cell.getContext(),
+                            )}
+                          </td>
+                        ))}
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })
-            ) : (
-              <tr>
-                <td colSpan={columns.length} className="h-64 px-6 text-center">
-                  <p className="text-sm font-semibold text-[#263b36] dark:text-dark-text-primary">
-                    {emptyTitle ?? t("table.emptyTitle", "Nothing here yet")}
-                  </p>
-                  <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-[#6f827e] dark:text-dark-text-secondary">
-                    {emptyDescription ??
-                      t(
-                        "table.emptyDescription",
-                        "Try adjusting your search or filters.",
+                      {subRow && (
+                        <tr>
+                          <td
+                            colSpan={row.getVisibleCells().length}
+                            className="border-b border-[#cfe8e2] bg-[#f8faf8] px-4 py-4 text-left dark:border-dark-border dark:bg-dark-tertiary/35"
+                          >
+                            {subRow}
+                          </td>
+                        </tr>
                       )}
-                  </p>
-                  {emptyAction && (
-                    <div className="mt-4 flex justify-center">
-                      {emptyAction}
-                    </div>
-                  )}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+                    </Fragment>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td
+                    colSpan={columns.length}
+                    className="h-64 px-6 text-center"
+                  >
+                    {notice}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <footer className="flex shrink-0 flex-col gap-3 border-t border-[#cfe8e2] bg-[#fbfcfb] px-3 py-2.5 text-xs text-[#637571] sm:flex-row sm:items-center sm:justify-between dark:border-dark-border dark:bg-dark-secondary/40 dark:text-dark-text-secondary">

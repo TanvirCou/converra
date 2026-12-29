@@ -1,9 +1,10 @@
-import { useState, useEffect, useTransition } from "react";
-import { createBusiness, BusinessInput } from "@/sales/api";
-import { useRouter } from "@/sales/compat/navigation";
-import { X, Building2, MapPin, CheckCircle2 } from "lucide-react";
-import { useToast } from "@/sales/compat/toast";
 import { BANGLADESH_DISTRICTS } from "@converra/shared";
+import { Building2, CheckCircle2, MapPin, X } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { BusinessInput, createBusiness } from "@/sales/api";
+import { useCustomerWords } from "@/sales/business-type";
+import { useRouter } from "@/sales/compat/navigation";
+import { useToast } from "@/sales/compat/toast";
 
 export interface MapPointPreset {
   name: string;
@@ -27,6 +28,7 @@ export default function AddBusinessFromMapModal({
   onClose,
   onSuccess,
 }: AddBusinessFromMapModalProps) {
+  const say = useCustomerWords();
   const router = useRouter();
   const toast = useToast();
   const [isPending, startTransition] = useTransition();
@@ -99,7 +101,7 @@ export default function AddBusinessFromMapModal({
     } = {};
 
     if (!formName.trim()) {
-      errors.name = "Business name is required.";
+      errors.name = say("Business name is required.");
     }
 
     if (!formDistrict.trim()) {
@@ -145,7 +147,7 @@ export default function AddBusinessFromMapModal({
           );
         } else {
           toast.success(
-            `"${formName.trim()}" converted to client successfully!`,
+            `"${formName.trim()}" converted to ${say("client")} successfully!`,
           );
         }
         onSuccess?.(formName.trim(), res?.businessId, formPhone.trim());
@@ -166,7 +168,7 @@ export default function AddBusinessFromMapModal({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Add as Client Business
+                {say("Add as Client Business")}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Info auto-detected from map marker
@@ -195,7 +197,7 @@ export default function AddBusinessFromMapModal({
           {/* Business Name (Required) */}
           <div className="space-y-1">
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Business Name{" "}
+              {say("Business Name")}{" "}
               <span className="text-rose-500 font-bold ml-0.5">*</span>
             </label>
             <input
@@ -398,7 +400,7 @@ export default function AddBusinessFromMapModal({
             ) : (
               <>
                 <Building2 className="w-3.5 h-3.5" />
-                <span>Save as Client</span>
+                <span>{say("Save as Client")}</span>
               </>
             )}
           </button>

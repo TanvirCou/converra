@@ -39,7 +39,7 @@ import { useSubscription } from "@/lib/api/billing";
 import { cn } from "@/lib/utils";
 import { workspacePath } from "@/lib/workspace-routes";
 import { salesQuery } from "@/sales/api";
-import { useBusinessType } from "@/sales/business-type";
+import { useBusinessType, useCustomerWords } from "@/sales/business-type";
 import "../sales.css";
 
 interface SalesPage {
@@ -207,10 +207,12 @@ type PageGroup = (typeof GROUPS)[number];
 function SalesMenu({ base }: { base: string }) {
   const { can } = useWorkspace();
   const type = useBusinessType();
+  const say = useCustomerWords();
   // This business's own words for a screen.
   const names: Record<string, string> = {
     board: type.board,
     products: type.catalog,
+    businesses: say("Businesses"),
   };
   const groups = GROUPS.map((group) => ({
     ...group,
@@ -456,11 +458,17 @@ export function PageHeader({
 export function useSales<T>(
   name: string,
   args: unknown[] = [],
-  options: {
+  {
+    keepPrevious,
+    ...options
+  }: {
     enabled?: boolean;
     staleTime?: number;
     refetchOnWindowFocus?: boolean;
     refetchInterval?: number;
+    refetchIntervalInBackground?: boolean;
+    /** Leave the last answer up while other arguments load. */
+    keepPrevious?: boolean;
   } = {},
 ) {
   const { activeWorkspace } = useWorkspace();
@@ -468,6 +476,11 @@ export function useSales<T>(
     queryKey: ["sales", activeWorkspace?.id, name, ...args],
     queryFn: () => salesQuery<T>(name, ...args),
     staleTime: 0,
+    // Never the last answer of another workspace.
+    placeholderData: (last, query) =>
+      keepPrevious && query?.queryKey[1] === activeWorkspace?.id
+        ? last
+        : undefined,
     ...options,
   });
 }

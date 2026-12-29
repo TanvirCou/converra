@@ -8,6 +8,9 @@
  * - GET /connections/overview - Get list of all WhatsApp connections with AI configuration
  * - GET /connections/:connectionId/settings - Get AI settings and custom instructions for a WhatsApp connection
  * - PUT /connections/:connectionId/settings - Save AI settings and custom instructions for a WhatsApp connection
+ * - DELETE /connections/:connectionId/settings - Put a line back on the rules for all lines
+ * - GET, PUT /connections/all/settings - The rules for all lines
+ * - DELETE /connections/own-settings - Put every line back on the rules for all lines
  */
 
 import { zValidator } from "@hono/zod-validator";
@@ -389,6 +392,63 @@ aiAgentRoutes.get(
     const overview =
       await merchantKnowledgeService.listAllConnectionSettings(companyId);
     return successData(c, overview);
+  },
+);
+
+/**
+ * The rules for all lines. A line follows them until it gets its own.
+ * Registered before the routes of one line, which would take "all" for an id.
+ */
+aiAgentRoutes.get(
+  "/connections/all/settings",
+  requirePermission(PERMISSIONS.CAN_MANAGE_CONNECTIONS),
+  async (c) =>
+    successData(
+      c,
+      await merchantKnowledgeService.getSharedSettings(
+        getRouteContext(c).companyId,
+      ),
+    ),
+);
+
+aiAgentRoutes.put(
+  "/connections/all/settings",
+  requirePermission(PERMISSIONS.CAN_MANAGE_CONNECTIONS),
+  zValidator("json", updateConnectionAiSettingsSchema),
+  async (c) =>
+    successData(
+      c,
+      await merchantKnowledgeService.saveSharedSettings(
+        getRouteContext(c).companyId,
+        c.req.valid("json"),
+      ),
+    ),
+);
+
+/** Drops every line's own rules, so that all of them follow the shared ones. */
+aiAgentRoutes.delete(
+  "/connections/own-settings",
+  requirePermission(PERMISSIONS.CAN_MANAGE_CONNECTIONS),
+  async (c) => {
+    await merchantKnowledgeService.dropOwnSettings(
+      getRouteContext(c).companyId,
+    );
+    return successData(c, { success: true });
+  },
+);
+
+/** Drops one line's own rules. */
+aiAgentRoutes.delete(
+  "/connections/:connectionId/settings",
+  requirePermission(PERMISSIONS.CAN_MANAGE_CONNECTIONS),
+  async (c) => {
+    const { tenantDb, companyId } = getRouteContext(c);
+    const connectionId = c.req.param("connectionId");
+    if (!connectionId || !(await findAiTarget(tenantDb, connectionId))) {
+      return notFound(c, "Line");
+    }
+    await merchantKnowledgeService.dropOwnSettings(companyId, connectionId);
+    return successData(c, { success: true });
   },
 );
 

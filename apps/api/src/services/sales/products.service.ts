@@ -1,4 +1,13 @@
 import type { ProductInput } from "@converra/shared";
+import { decodeImageDataUrl } from "../../lib/image-data-url.js";
+import { createLogger, formatError } from "../../lib/logger.js";
+import { sniffMediaType } from "../../lib/media-sniff.js";
+import {
+  deleteMedia,
+  getPresignedUrl,
+  readMediaObject,
+  uploadMedia,
+} from "../../lib/storage.js";
 import {
   likeTerm,
   num,
@@ -6,6 +15,76 @@ import {
   SalesError,
   text,
 } from "./context.js";
+
+const logger = createLogger("SalesProducts");
+
+/** A short-lived link. A list must load even when storage does not answer. */
+const imageUrl = (key: string | null) =>
+  key ? getPresignedUrl(key).catch(() => null) : null;
+
+/** The picture itself, to send in a chat. */
+export async function readProductPicture(
+  ctx: Pick<SalesContext, "db">,
+  id: string,
+) {
+  const product = await ctx.db
+    .selectFrom("salesProducts")
+    .select("imageKey")
+    .where("id", "=", id)
+    .executeTakeFirst();
+  if (!product?.imageKey) {
+    throw new SalesError("This product has no picture any more.", 404);
+  }
+  try {
+    const data = await readMediaObject(product.imageKey);
+    const mimeType = sniffMediaType(data)?.mimeType;
+    if (!mimeType) throw new Error("The stored picture is unreadable");
+    return { data, mimeType };
+  } catch (error) {
+    logger.error({ err: formatError(error) }, "Product picture read failed");
+    throw new SalesError("The picture could not be loaded. Try again.", 503);
+  }
+}
+
+/** The same for a member's browser, which shows it before it is sent. */
+export async function getProductPicture(
+  ctx: Pick<SalesContext, "db">,
+  id: string,
+) {
+  const { data, mimeType } = await readProductPicture(ctx, id);
+  return { dataUrl: `data:${mimeType};base64,${data.toString("base64")}` };
+}
+
+/** The key of the new picture, null to remove it, undefined to keep it. */
+async function storeImage(
+  ctx: SalesContext,
+  dataUrl: ProductInput["imageDataUrl"],
+) {
+  if (!dataUrl) return dataUrl;
+  const image = decodeImageDataUrl(dataUrl);
+  if (!image) throw new SalesError("Choose a PNG, JPEG or WebP picture.");
+  try {
+    const { key } = await uploadMedia(
+      image.data,
+      image.mimeType,
+      ctx.companyId,
+      `product.${image.extension}`,
+    );
+    return key;
+  } catch (error) {
+    logger.error({ err: formatError(error) }, "Product picture upload failed");
+    throw new SalesError(
+      "The picture could not be saved. Try again, or save without it.",
+      503,
+    );
+  }
+}
+
+/** A picture nobody uses any more. Leaving one behind harms nothing. */
+const dropImages = (keys: (string | null | undefined)[]) =>
+  Promise.all(
+    keys.map((key) => key && deleteMedia(key).catch(() => undefined)),
+  );
 
 export async function getProducts(
   ctx: Pick<SalesContext, "db">,
@@ -32,7 +111,10 @@ export async function getProducts(
     )
     .orderBy("p.name")
     .execute();
-  return products.map((p) => ({
+  const imageUrls = await Promise.all(
+    products.map((p) => imageUrl(p.imageKey)),
+  );
+  return products.map((p, index) => ({
     id: p.id,
     name: p.name,
     sku: p.sku,
@@ -45,6 +127,7 @@ export async function getProducts(
     isAvailable: p.isAvailable,
     stockQty: num(p.stockQty),
     lowStockQty: num(p.lowStockQty),
+    imageUrl: imageUrls[index] ?? null,
     isActive: p.isActive,
     orderItemCount: Number(p.orderItemCount ?? 0),
     createdAt: p.createdAt.toISOString(),
@@ -63,12 +146,18 @@ const productValues = (data: ProductInput) => ({
 });
 
 export async function createProduct(ctx: SalesContext, data: ProductInput) {
-  const { id } = await ctx.db
-    .insertInto("salesProducts")
-    .values(productValues(data))
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  return { success: true, productId: id };
+  const imageKey = await storeImage(ctx, data.imageDataUrl);
+  try {
+    const { id } = await ctx.db
+      .insertInto("salesProducts")
+      .values({ ...productValues(data), imageKey: imageKey ?? null })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { success: true, productId: id };
+  } catch (error) {
+    await dropImages([imageKey]);
+    throw error;
+  }
 }
 
 async function change(
@@ -90,11 +179,37 @@ async function change(
   return { success: true };
 }
 
-export const updateProduct = (
+export async function updateProduct(
   ctx: SalesContext,
   id: string,
   data: ProductInput,
-) => change(ctx, id, productValues(data));
+) {
+  const imageKey = await storeImage(ctx, data.imageDataUrl);
+  if (imageKey === undefined) return change(ctx, id, productValues(data));
+  try {
+    const former = await ctx.db.transaction().execute(async (trx) => {
+      // Locked, so two saves at once each drop the picture they replaced.
+      const product = await trx
+        .selectFrom("salesProducts")
+        .select("imageKey")
+        .where("id", "=", id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!product) throw new SalesError("Product not found.", 404);
+      await trx
+        .updateTable("salesProducts")
+        .set({ ...productValues(data), imageKey, updatedAt: new Date() })
+        .where("id", "=", id)
+        .execute();
+      return product.imageKey;
+    });
+    await dropImages([former]);
+    return { success: true };
+  } catch (error) {
+    await dropImages([imageKey]);
+    throw error;
+  }
+}
 export const archiveProduct = (ctx: SalesContext, id: string) =>
   change(ctx, id, { isActive: false });
 export const restoreProduct = (ctx: SalesContext, id: string) =>
@@ -134,12 +249,12 @@ export async function bulkDeleteProducts(ctx: SalesContext, ids: string[]) {
       { canArchive: true },
     );
   }
-  const result = await ctx.db
+  const deleted = await ctx.db
     .deleteFrom("salesProducts")
     .where("id", "in", ids)
-    .executeTakeFirst();
-  if (result.numDeletedRows === 0n) {
-    throw new SalesError("Product not found.", 404);
-  }
-  return { success: true, count: Number(result.numDeletedRows) };
+    .returning("imageKey")
+    .execute();
+  if (deleted.length === 0) throw new SalesError("Product not found.", 404);
+  await dropImages(deleted.map((p) => p.imageKey));
+  return { success: true, count: deleted.length };
 }

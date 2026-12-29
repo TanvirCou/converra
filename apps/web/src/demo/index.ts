@@ -8,18 +8,21 @@ import {
 } from "./places";
 import * as reads from "./sales-reads";
 import * as writes from "./sales-writes";
+import { demoShop } from "../lib/demo";
 import { DemoError, db, inTransaction, switchedOff } from "./store";
 
 // biome-ignore lint/suspicious/noExplicitAny: each action knows its arguments
 type Action = (...args: any[]) => unknown;
 
 const { sales } = db;
+const hasCourier = demoShop() !== "food";
 
 const READS: Partial<Record<string, Action>> = {
   getBusinesses: reads.getBusinesses,
   getBusiness: reads.getBusiness,
   getBusinessFilterOptions: reads.getBusinessFilterOptions,
   getProducts: reads.getProducts,
+  getProductPicture: reads.getProductPicture,
   getStock: reads.getStock,
   getStockHistory: reads.getStockHistory,
   getOrders: reads.getOrders,
@@ -27,7 +30,8 @@ const READS: Partial<Record<string, Action>> = {
   getOrderBoard: reads.getOrderBoard,
   getOrderStages: () => sales.stages,
   getSalesSettings: () => sales.settings,
-  getPaymentsOverview: reads.getPaymentsOverview,
+  getPaymentsReceived: reads.getPaymentsReceived,
+  getCustomerDues: reads.getCustomerDues,
   getDeliveries: reads.getDeliveries,
   getDashboardKPIs: reads.getDashboardKPIs,
   getSalesToday: reads.getSalesToday,
@@ -36,6 +40,9 @@ const READS: Partial<Record<string, Action>> = {
   getOrderDrafts: reads.getOrderDrafts,
   getChatOrderStart: reads.getChatOrderStart,
   getBusinessChat: reads.getBusinessChat,
+  getInvoiceLogo: () => ({ dataUrl: db.company.logoUrl ?? null }),
+  getContactInvoices: reads.getContactInvoices,
+  getOrderChat: reads.getOrderChat,
   getMapBusinesses: reads.getMapBusinesses,
   // Without keys the map is drawn from OpenStreetMap.
   getMapClientConfig: () => ({
@@ -61,15 +68,16 @@ const READS: Partial<Record<string, Action>> = {
     googleKeyConfigured: false,
     geoapifyKeyConfigured: false,
   }),
-  getCourierReady: () => ({ ready: true }),
+  // Food goes with the shop's own riders.
+  getCourierReady: () => ({ ready: hasCourier }),
   getCourierConfig: () => ({
     provider: "steadfast",
-    hasCredentials: true,
-    apiKeyHint: "••••demo",
+    hasCredentials: hasCourier,
+    apiKeyHint: hasCourier ? "••••demo" : null,
     webhookUrl: null,
-    hasWebhookSecret: true,
-    isActive: true,
-    balance: 1500,
+    hasWebhookSecret: hasCourier,
+    isActive: hasCourier,
+    balance: hasCourier ? 1500 : null,
     lastSyncedAt: null,
     lastTestedAt: null,
   }),
@@ -170,6 +178,24 @@ const answer = (body: unknown, status = 200) =>
     headers: { "Content-Type": "application/json" },
   });
 
+/** A photo stays in this browser, so a chat can show it. */
+async function keepPhoto(file: File) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 5_000_000) {
+    throw switchedOff("Sending files other than photos up to 5 MB");
+  }
+  let bytes = "";
+  for (const byte of new Uint8Array(await file.arrayBuffer())) {
+    bytes += String.fromCharCode(byte);
+  }
+  return {
+    success: true,
+    mediaUrl: `data:${file.type};base64,${btoa(bytes)}`,
+    fileName: file.name,
+    fileSize: file.size,
+    mimeType: file.type,
+  };
+}
+
 /** What the server would have answered. `url` starts after the API's address. */
 export async function answerDemo(
   url: string,
@@ -180,6 +206,10 @@ export async function answerDemo(
   try {
     const body =
       typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    const file = init.body instanceof FormData ? init.body.get("file") : null;
+    if (path === "/media/upload" && file instanceof File) {
+      return answer(await keepPhoto(file));
+    }
     if (init.body && body === undefined) throw switchedOff("Sending files");
 
     const name = path.match(/^\/sales\/actions\/(\w+)$/)?.[1];

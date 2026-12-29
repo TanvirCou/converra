@@ -271,6 +271,8 @@
     "pickFutureTime": "Pick a time at least a minute from now",
     "pinnedLabel": "pinned",
     "pressEscToCancel": "Press ESC to cancel",
+    "product": "Product",
+    "invoice": "Invoice",
     "quickReactions": "Quick reactions",
     "receivedOn": "received on {{account}}",
     "reopen": "Reopen",
@@ -487,7 +489,7 @@
       "aiAgent": "AI Agent & Q&A",
       "quickReplies": "Quick replies",
       "labels": "WhatsApp labels",
-      "catalogs": "Product catalogs",
+      "catalogs": "WhatsApp catalog",
       "profile": "Profile & security",
       "notifications": "Notifications",
       "appearance": "Appearance & language",
@@ -514,8 +516,8 @@
       "description": "Map WhatsApp Business labels to workspace tags for consistent contact organization."
     },
     "catalogsPanel": {
-      "title": "Catalog library",
-      "description": "Sync WhatsApp Business catalogs and review the products available to your team."
+      "title": "Products from WhatsApp Business",
+      "description": "The catalog of your WhatsApp Business app. When a customer sends a picture, the AI looks here for what is not under Sales → Products. Orders, prices and stock use Sales → Products."
     },
     "privacyPanel": {
       "title": "Product analytics",

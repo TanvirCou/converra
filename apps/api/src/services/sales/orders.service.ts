@@ -8,6 +8,7 @@ import type {
 } from "@converra/shared";
 import type { Transaction } from "kysely";
 import {
+  dueFirst,
   likeTerm,
   num,
   reserveQuota,
@@ -65,6 +66,7 @@ export async function getOrders(ctx: SalesContext, params: OrderFilters = {}) {
       "o.source",
       "o.totalAmountBdt",
       "o.tracksPayment",
+      "o.neededAt",
       "paid.paidBdt",
       "b.name as businessName",
       "b.area as businessArea",
@@ -89,6 +91,7 @@ export async function getOrders(ctx: SalesContext, params: OrderFilters = {}) {
           "i.unitPriceBdt",
           "i.sourceProductName",
           "i.choices",
+          "i.note",
           "p.name as productName",
         ])
         .orderBy("i.createdAt")
@@ -113,6 +116,7 @@ export async function getOrders(ctx: SalesContext, params: OrderFilters = {}) {
       itemCount: lines.length,
       totalBdt: num(o.totalAmountBdt),
       balance: balanceOf(o),
+      neededAt: o.neededAt,
       items: lines.map((i) => ({
         id: i.id,
         productId: i.productId,
@@ -120,6 +124,7 @@ export async function getOrders(ctx: SalesContext, params: OrderFilters = {}) {
         quantity: Number(i.quantity),
         unitPriceBdt: Number(i.unitPriceBdt),
         choices: i.choices,
+        note: i.note,
       })),
     };
   });
@@ -154,9 +159,11 @@ export async function getOrderBoard(ctx: SalesContext): Promise<OrderBoard> {
         "o.fulfilment",
         "o.tableName",
         "o.note",
+        "o.neededAt",
         "o.createdAt",
         "b.name as customerName",
       ])
+      .orderBy(dueFirst)
       .orderBy("o.createdAt", "desc")
       .limit(BOARD_LIMIT)
       .execute(),
@@ -174,6 +181,7 @@ export async function getOrderBoard(ctx: SalesContext): Promise<OrderBoard> {
           "i.orderId",
           "i.quantity",
           "i.sourceProductName",
+          "i.note",
           "p.name",
         ])
         .where(
@@ -198,10 +206,12 @@ export async function getOrderBoard(ctx: SalesContext): Promise<OrderBoard> {
       tableName: order.tableName,
       note: order.note,
       createdAt: order.createdAt.toISOString(),
+      neededAt: order.neededAt,
       items: (byOrder.get(order.id) ?? []).map((item) => ({
         id: item.id,
         name: item.sourceProductName || item.name || "Item",
         quantity: Number(item.quantity),
+        note: item.note,
       })),
       balance: balanceOf(order),
       rider: riderOf(order),
@@ -264,6 +274,7 @@ export async function getOrder(ctx: SalesContext, id: string) {
     deliveryAddress: order.deliveryAddress,
     deliveryFeeBdt: Number(order.deliveryFeeBdt),
     note: order.note,
+    neededAt: order.neededAt,
     rider: riderOf(order),
     source: order.source,
     consignmentId: order.consignmentId,
@@ -279,6 +290,7 @@ export async function getOrder(ctx: SalesContext, id: string) {
       unitPriceBdt: Number(i.unitPriceBdt),
       lineTotal: Number(i.quantity) * Number(i.unitPriceBdt),
       choices: i.choices,
+      note: i.note,
     })),
     totalBdt: num(order.totalAmountBdt),
     balance: balanceOf(order),
@@ -301,16 +313,20 @@ export async function insertItems(
   items: OrderItemInput[],
 ) {
   if (items.length === 0) return;
+  // A moment apart, so that they are read back in the order they were written.
+  const start = Date.now();
   await trx
     .insertInto("salesOrderItems")
     .values(
-      items.map((item) => ({
+      items.map((item, i) => ({
+        createdAt: new Date(start + i),
         orderId,
         productId: item.productId || null,
         sourceProductName: text(item.sourceProductName),
         quantity: item.quantity,
         unitPriceBdt: item.unitPriceBdt,
         choices: JSON.stringify(item.choices ?? []),
+        note: text(item.note),
       })),
     )
     .execute();
@@ -386,6 +402,7 @@ export async function updateOrder(ctx: SalesContext, data: UpdateOrderInput) {
               ...items,
               { quantity: 1, unitPriceBdt: Number(existing.deliveryFeeBdt) },
             ]),
+        ...(data.neededAt !== undefined && { neededAt: data.neededAt }),
         updatedAt: new Date(),
       })
       .where("id", "=", data.id)

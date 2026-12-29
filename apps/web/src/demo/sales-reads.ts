@@ -2,15 +2,19 @@ import {
   BUSINESS_TYPES,
   type BusinessFilters,
   type BusinessListItem,
+  byDue,
   type ChatOrderStart,
   type ContactSalesSummary,
+  type CustomerDues,
   type DashboardKPIData,
   type Deliveries,
   type DeliveryStop,
   draftTotal,
   findChoice,
+  type InvoiceChoice,
   isSoldOut,
   type MapBusiness,
+  matchesCustomer,
   type OrderBoard,
   type OrderCourier,
   type OrderDraft,
@@ -18,8 +22,10 @@ import {
   type OrderFilters,
   type OrderRider,
   orderBalance,
+  PAYMENTS_PAGE_SIZE,
   type PaymentPeriod,
-  type PaymentsOverview,
+  type PaymentsReceived,
+  paymentsPage,
   productUnitPrice,
   type RiderDay,
   type SalesToday,
@@ -39,6 +45,7 @@ import {
   type Order,
   type OrderLine,
   type Payment,
+  shopName,
   sum,
 } from "./store";
 
@@ -123,6 +130,7 @@ const shortLines = (o: Order) =>
     id: line.id,
     name: lineName(line),
     quantity: line.quantity,
+    note: line.note,
   }));
 const numberOf = (o: Order) => o.externalOrderId ?? o.id.slice(0, 8);
 
@@ -265,6 +273,14 @@ export function getProducts(params: { q?: string; isActive?: boolean } = {}) {
     }));
 }
 
+export function getProductPicture(id: string) {
+  const dataUrl = sales.products.find((p) => p.id === id)?.imageUrl;
+  if (!dataUrl) {
+    throw new DemoError("This product has no picture any more.", 404);
+  }
+  return { dataUrl };
+}
+
 export function getStock(): StockOverview {
   const counted: StockOverview["counted"] = [];
   const uncounted: StockOverview["uncounted"] = [];
@@ -327,6 +343,7 @@ export function getOrders(params: OrderFilters = {}) {
       itemCount: o.items.length,
       totalBdt: o.totalAmountBdt,
       balance: balanceOf(o),
+      neededAt: o.neededAt,
       items: o.items.map((line) => ({
         id: line.id,
         productId: line.productId,
@@ -334,14 +351,13 @@ export function getOrders(params: OrderFilters = {}) {
         quantity: line.quantity,
         unitPriceBdt: line.unitPriceBdt,
         choices: line.choices,
+        note: line.note,
       })),
     }));
 }
 
 export function getOrderBoard(): OrderBoard {
-  const open = sales.orders
-    .filter((o) => o.status === "PENDING")
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const open = sales.orders.filter((o) => o.status === "PENDING").sort(byDue);
   return {
     total: open.length,
     orders: open.slice(0, 100).map((o) => ({
@@ -354,6 +370,7 @@ export function getOrderBoard(): OrderBoard {
       fulfilment: o.fulfilment,
       tableName: o.tableName,
       note: o.note,
+      neededAt: o.neededAt,
       createdAt: o.createdAt,
       items: shortLines(o),
       balance: balanceOf(o),
@@ -397,6 +414,7 @@ export function getOrder(id: string) {
     deliveryAddress: o.deliveryAddress,
     deliveryFeeBdt: o.deliveryFeeBdt,
     note: o.note,
+    neededAt: o.neededAt,
     rider: riderOf(o),
     source: o.source,
     consignmentId: o.consignmentId,
@@ -414,6 +432,7 @@ export function getOrder(id: string) {
         unitPriceBdt: line.unitPriceBdt,
         lineTotal: line.quantity * line.unitPriceBdt,
         choices: line.choices,
+        note: line.note,
       };
     }),
     totalBdt: o.totalAmountBdt,
@@ -458,11 +477,18 @@ export const cashOf = (riderId: string) =>
     ),
   );
 
-export function getPaymentsOverview(period: PaymentPeriod): PaymentsOverview {
+const pageOf = <T>(rows: T[], page: number) =>
+  rows.slice((page - 1) * PAYMENTS_PAGE_SIZE, page * PAYMENTS_PAGE_SIZE);
+
+export function getPaymentsReceived(
+  period: PaymentPeriod,
+  asked: number,
+): PaymentsReceived {
   const recent = sales.payments
     .filter((p) => !p.voidedAt && isInPeriod(p.createdAt, period))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const methods = new Map<string, PaymentsOverview["methods"][number]>();
+  const page = paymentsPage(asked, recent.length);
+  const methods = new Map<string, PaymentsReceived["methods"][number]>();
   for (const { method, kind, amountBdt } of recent) {
     const entry = methods.get(method) ?? {
       method,
@@ -474,7 +500,31 @@ export function getPaymentsOverview(period: PaymentPeriod): PaymentsOverview {
     } else entry.refundedBdt = money(entry.refundedBdt + amountBdt);
     methods.set(method, entry);
   }
-  const customers = new Map<string, PaymentsOverview["customers"][number]>();
+  return {
+    methods: [...methods.values()],
+    payments: pageOf(recent, page).map((p) => {
+      const o = order(p.orderId);
+      return {
+        id: p.id,
+        kind: p.kind,
+        amountBdt: p.amountBdt,
+        method: p.method,
+        reference: p.reference,
+        createdAt: p.createdAt,
+        recordedBy: recordedBy(p),
+        orderId: o.id,
+        orderNumber: numberOf(o),
+        customerName: business(o.businessId).name,
+      };
+    }),
+    page,
+    paymentCount: recent.length,
+    withRidersBdt: money(sum(sales.riders, (r) => cashOf(r.id))),
+  };
+}
+
+export function getCustomerDues(search = "", asked = 1): CustomerDues {
+  const customers = new Map<string, CustomerDues["customers"][number]>();
   for (const o of sales.orders) {
     const { dueBdt, refundBdt } = balanceOf(o);
     if (!dueBdt && !refundBdt) continue;
@@ -498,30 +548,21 @@ export function getPaymentsOverview(period: PaymentPeriod): PaymentsOverview {
     customers.set(b.id, entry);
   }
   const owing = [...customers.values()].sort(
-    (a, b) => b.dueBdt - a.dueBdt || b.refundBdt - a.refundBdt,
+    (a, b) =>
+      b.dueBdt - a.dueBdt ||
+      b.refundBdt - a.refundBdt ||
+      a.businessId.localeCompare(b.businessId),
   );
+  const found = search.trim()
+    ? owing.filter((customer) => matchesCustomer(search, customer))
+    : owing;
+  const page = paymentsPage(asked, found.length);
   return {
-    methods: [...methods.values()],
-    payments: recent.slice(0, 200).map((p) => {
-      const o = order(p.orderId);
-      return {
-        id: p.id,
-        kind: p.kind,
-        amountBdt: p.amountBdt,
-        method: p.method,
-        reference: p.reference,
-        createdAt: p.createdAt,
-        recordedBy: recordedBy(p),
-        orderId: o.id,
-        orderNumber: numberOf(o),
-        customerName: business(o.businessId).name,
-      };
-    }),
-    withRidersBdt: money(sum(sales.riders, (r) => cashOf(r.id))),
     totalDueBdt: money(sum(owing, (c) => c.dueBdt)),
     totalRefundBdt: money(sum(owing, (c) => c.refundBdt)),
-    customerCount: owing.length,
-    customers: owing.slice(0, 200),
+    page,
+    customerCount: found.length,
+    customers: pageOf(found, page),
   };
 }
 
@@ -537,7 +578,7 @@ export const readStops = (riderId?: string): DeliveryStop[] =>
             (o.riderStatus === "assigned" || o.riderStatus === "on_way")
           : o.riderId || (o.fulfilment === "delivery" && !o.consignmentId)),
     )
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .sort(byDue)
     .map((o) => {
       const b = business(o.businessId);
       const address = o.deliveryAddress ?? b.address;
@@ -553,6 +594,7 @@ export const readStops = (riderId?: string): DeliveryStop[] =>
             : null,
         items: shortLines(o),
         note: o.note,
+        neededAt: o.neededAt,
         collectBdt: o.tracksPayment ? balanceOf(o).dueBdt : null,
         createdAt: o.createdAt,
         rider: o.riderStatus === "delivered" ? null : riderOf(o),
@@ -587,7 +629,7 @@ export function getDeliveries(): Deliveries {
 }
 
 export const getRiderDay = (riderId: string): RiderDay => ({
-  shopName: sales.settings.invoice.name ?? "Meghna Distribution",
+  shopName: sales.settings.invoice.name ?? shopName,
   riderName: rider(riderId).name,
   deliveredToday: deliveredToday(riderId),
   cashBdt: cashOf(riderId),
@@ -617,6 +659,38 @@ export function getBusinessChat(businessId: string) {
   return { contactId: chat?.id ?? null };
 }
 
+export function getOrderChat(orderId: string) {
+  const o = order(orderId);
+  return o.contactId
+    ? { contactId: o.contactId }
+    : getBusinessChat(o.businessId);
+}
+export function getContactInvoices(
+  contactId: string,
+  orderId?: string,
+): InvoiceChoice[] {
+  const b = businessOfContact(contact(contactId));
+  return sales.orders
+    .filter(
+      (o) =>
+        (o.contactId === contactId || (b && o.businessId === b.id)) &&
+        (o.invoiceNumber !== null ||
+          (Boolean(o.totalAmountBdt) &&
+            o.status !== "CANCELLED" &&
+            o.status !== "RETURNED")) &&
+        (!orderId || o.id === orderId),
+    )
+    .sort(newestFirst)
+    .slice(0, 20)
+    .map((o) => ({
+      id: o.id,
+      orderNumber: o.externalOrderId ?? o.id.slice(0, 8),
+      orderedAt: o.orderedAt,
+      totalBdt: o.totalAmountBdt,
+      invoiceNumber: o.invoiceNumber,
+      balance: balanceOf(o),
+    }));
+}
 export function getContactSales(contactId: string): ContactSalesSummary {
   const b = businessOfContact(contact(contactId));
   const orders = b ? ordersOf(b.id) : [];
@@ -823,7 +897,7 @@ export function getSalesToday(): SalesToday {
   return {
     soldTodayBdt: revenueOf(sold),
     openOrders: getOrderBoard().total,
-    dueBdt: getPaymentsOverview("today").totalDueBdt,
+    dueBdt: getCustomerDues().totalDueBdt,
     aiOrders: getOrderDrafts().open.length,
   };
 }

@@ -20,7 +20,11 @@ import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/contexts/workspace-context";
 import { IS_DEMO } from "@/lib/demo";
 import { workspacePath } from "@/lib/workspace-routes";
-import { useBusinessType, useSalesSettings } from "../business-type";
+import {
+  useBusinessType,
+  useCustomerWords,
+  useSalesSettings,
+} from "../business-type";
 import { salesPath } from "../compat/paths";
 import { toSalesPermissions } from "../compat/permissions";
 import BusinessDetailClient from "../components/businesses/BusinessDetailClient";
@@ -29,6 +33,7 @@ import DashboardCharts from "../components/dashboard/DashboardCharts";
 import { SetupGuide } from "../components/dashboard/SetupGuide";
 import GeoapifyMapClient from "../components/maps/GeoapifyMapClient";
 import GoogleMapClient from "../components/maps/GoogleMapClient";
+import { OrderBell, useOrderBell } from "../components/orders/OrderBell";
 import { OrderBoard } from "../components/orders/OrderBoard";
 import OrderDetailClient from "../components/orders/OrderDetailClient";
 import OrderListClient from "../components/orders/OrderListClient";
@@ -55,12 +60,14 @@ export function SalesOverviewPage() {
   const kpis = useSales<DashboardKPIData>("getDashboardKPIs");
   const { activeWorkspace, can } = useWorkspace();
   const { data: settings } = useSalesSettings();
+  const say = useCustomerWords();
   return (
     <WhenLoaded queries={{ kpis }}>
       {({ kpis: data }) => (
         <div className="space-y-6">
           <PageHeader title="Sales overview">
-            {data.totalBusinesses.toLocaleString("en-US")} client businesses and{" "}
+            {data.totalBusinesses.toLocaleString("en-US")}{" "}
+            {say("client businesses")} and{" "}
             {data.totalOrders.toLocaleString("en-US")} orders.
           </PageHeader>
           {activeWorkspace && settings && can("can_manage_connections") && (
@@ -80,6 +87,7 @@ export function SalesOverviewPage() {
 }
 
 export function BusinessesPage() {
+  const say = useCustomerWords();
   const permissions = usePermissions();
   const businesses = useSales<BusinessListItem[]>("getBusinesses");
   const options = useSales<FilterOptions>("getBusinessFilterOptions");
@@ -87,8 +95,9 @@ export function BusinessesPage() {
     <WhenLoaded queries={{ businesses, options }}>
       {(data) => (
         <div className="space-y-6">
-          <PageHeader title="Businesses">
-            Client accounts with their contacts, locations and order history.
+          <PageHeader title={say("Businesses")}>
+            {say("Client accounts")} with their contacts, locations and order
+            history.
           </PageHeader>
           <BusinessListClient
             initialBusinesses={data.businesses}
@@ -171,21 +180,29 @@ export function OrdersPage() {
   );
 }
 
-const BOARD_QUERY = { refetchInterval: 10_000 };
-
 export function BoardPage() {
   const { can } = useWorkspace();
   const type = useBusinessType();
-  const board = useSales<OrderBoardData>("getOrderBoard", [], BOARD_QUERY);
+  const [rings, setRings] = useOrderBell();
+  const board = useSales<OrderBoardData>("getOrderBoard", [], {
+    refetchInterval: 10_000,
+    // The bell also has to ring behind another tab.
+    refetchIntervalInBackground: rings,
+  });
   const stages = useOrderStages();
   return (
     <WhenLoaded queries={{ board, stages }}>
       {(data) => (
         <div className="space-y-6">
           <PageHeader title={type.board}>
-            Orders still being worked on, longest waiting first. New ones appear
-            here by themselves.
+            Orders still being worked on, the one due first on top. New ones
+            appear here by themselves.
           </PageHeader>
+          <OrderBell
+            orders={data.board.orders}
+            isOn={rings}
+            onTurn={setRings}
+          />
           <OrderBoard
             {...data}
             canMove={can("can_edit_orders")}
@@ -255,6 +272,7 @@ const PROSPECT_QUERY = {
 const DHAKA = [{ lat: 23.7405, lon: 90.3846, radiusMeters: 4000 }];
 
 function TerritoryMap() {
+  const say = useCustomerWords();
   const { engine } = useParams();
   const [search] = useSearchParams();
   const permissions = usePermissions();
@@ -295,7 +313,7 @@ function TerritoryMap() {
     <div className="space-y-6">
       <div className="map-page-header flex flex-wrap items-end gap-3">
         <PageHeader title="Territory map">
-          Clients, nearby prospects and routes.
+          {say("Clients")}, nearby prospects and routes.
         </PageHeader>
         {!IS_DEMO && <EngineSwitch engine={engine} />}
       </div>

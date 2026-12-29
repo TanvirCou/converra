@@ -29,6 +29,7 @@ export async function getSalesSettings(
     },
     bkashNumber: ai?.bkash_number ?? null,
     aiOrders: row?.aiOrders ?? true,
+    aiPictures: row?.aiPictures ?? false,
   };
 }
 
@@ -41,6 +42,7 @@ export async function saveSalesSettings(
     useSuggestedSteps?: boolean;
     deliveryFees?: SalesSettings["deliveryFees"];
     aiOrders?: boolean;
+    aiPictures?: boolean;
     invoice?: { [K in keyof SalesSettings["invoice"]]?: string };
   },
 ) {
@@ -50,6 +52,7 @@ export async function saveSalesSettings(
       deliveryFees: JSON.stringify(input.deliveryFees),
     }),
     ...(input.aiOrders !== undefined && { aiOrders: input.aiOrders }),
+    ...(input.aiPictures !== undefined && { aiPictures: input.aiPictures }),
     ...(input.invoice && {
       invoiceName: text(input.invoice.name),
       invoiceAddress: text(input.invoice.address),
