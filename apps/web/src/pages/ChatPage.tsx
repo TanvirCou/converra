@@ -44,6 +44,7 @@ import {
 } from "../contexts/message-actions-context";
 import {
   invalidateChatList,
+  invalidateConversationThread,
   invalidateCustomerTimelines,
 } from "../contexts/realtime/cache-utils";
 import { useWorkspace } from "../contexts/workspace-context";
@@ -58,7 +59,6 @@ import { useChannelConversation } from "../hooks/useChannelConversations";
 import { useComposerAccess } from "../hooks/useComposerAccess";
 import { useCreateContact } from "../hooks/useContact";
 import { useGroup } from "../hooks/useGroups";
-import { infiniteMessageKeys } from "../hooks/useInfiniteMessages";
 import { useWhatsAppConnectionsList } from "../hooks/whatsapp";
 import { sendChannelMessage } from "../lib/api/channel-conversations";
 import { ApiRequestError } from "../lib/api/client";
@@ -207,9 +207,7 @@ export function ChatPage() {
   /** Show what was just sent without waiting for the realtime signal. */
   const showSent = useCallback(
     (conversationId: string) => {
-      queryClient.invalidateQueries({
-        queryKey: infiniteMessageKeys.list(conversationId),
-      });
+      invalidateConversationThread(queryClient, conversationId);
       invalidateCustomerTimelines(queryClient);
       invalidateChatList(queryClient);
     },

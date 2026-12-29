@@ -1,4 +1,3 @@
-import { infiniteMessageKeys } from "../../hooks/useInfiniteMessages";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
   BulkJobUpdatedPayload,
@@ -31,6 +30,7 @@ import { useChatStore } from "../../stores/chat-store";
 import {
   addMessageToCache,
   invalidateChatList,
+  invalidateConversationThread,
   invalidateCustomerTimelines,
   refetchConversationMessages,
   updateContactDetailsByJid,
@@ -171,9 +171,7 @@ export function registerRealtimeEventHandlers({
       // first; this path has no such write, so a thread that is momentarily
       // unmounted must still come back stale rather than silently keeping
       // pre-message data.
-      qc.invalidateQueries({
-        queryKey: infiniteMessageKeys.list(conversationId),
-      });
+      invalidateConversationThread(qc, conversationId);
       invalidateCustomerTimelines(qc);
       invalidateChatList(qc);
       qc.invalidateQueries({

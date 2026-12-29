@@ -9,6 +9,7 @@ import {
   addMessageToCache,
   type InfiniteMessageData,
   invalidateChatList,
+  invalidateConversationThread,
   updateMessageInCache,
 } from "./cache-utils";
 import { reconcileRealtimeState } from "./event-handlers";
@@ -125,6 +126,28 @@ describe("realtime React Query reconciliation", () => {
     reconcileRealtimeState(client, null);
 
     expect(client.getQueryState(analyticsKey)?.isInvalidated).toBe(true);
+  });
+
+  test("a channel message reaches the thread by whichever id opened it", () => {
+    const client = new QueryClient();
+    setCompanyId("company-a");
+    const open = (openedBy: string, conversationId: string) => {
+      client.setQueryData(queryKeys.channelConversations.detail(openedBy), {
+        id: conversationId,
+      });
+      const key = infiniteMessageKeys.list(openedBy);
+      client.setQueryData(key, { pages: [], pageParams: [] });
+      return () => client.getQueryState(key)?.isInvalidated;
+    };
+    const fromInbox = open("conversation-1", "conversation-1");
+    const fromOrder = open("contact-1", "conversation-1");
+    const another = open("contact-2", "conversation-2");
+
+    invalidateConversationThread(client, "conversation-1");
+
+    expect(fromInbox()).toBe(true);
+    expect(fromOrder()).toBe(true);
+    expect(another()).toBe(false);
   });
 
   test("message and read updates invalidate chat and group projections together", () => {

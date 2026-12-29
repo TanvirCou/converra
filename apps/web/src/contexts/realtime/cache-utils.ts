@@ -258,6 +258,29 @@ export function invalidateChatList(queryClient: QueryClient): void {
 }
 
 /**
+ * Mark the thread of a channel conversation stale, under every id it is open by.
+ *
+ * The inbox opens such a chat by its conversation. A link from an order, the
+ * board or an invoice opens it by its contact, and the thread is then cached
+ * under that id, which neither a send nor a realtime event names.
+ */
+export function invalidateConversationThread(
+  queryClient: QueryClient,
+  conversationId: string,
+): void {
+  const openedBy = queryClient
+    .getQueriesData<{ id: string } | null>({
+      queryKey: queryKeys.channelConversations.details(),
+    })
+    .filter(([, conversation]) => conversation?.id === conversationId)
+    .map(([key]) => key[key.length - 1]);
+  for (const id of new Set([conversationId, ...openedBy])) {
+    if (typeof id !== "string") continue;
+    queryClient.invalidateQueries({ queryKey: infiniteMessageKeys.list(id) });
+  }
+}
+
+/**
  * Force refetch active message queries for a conversation.
  * Use this to ensure UI updates immediately after cache mutations.
  *
