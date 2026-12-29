@@ -166,7 +166,12 @@ async function insertContactWithMessage(
   return { contactId, messageId };
 }
 
-/** Bring every queued item due again (settle/backoff windows are wall-clock). */
+/**
+ * Bring every queued item due (settle/backoff windows are wall-clock). Also
+ * needed right after an insert: the column's now() has microseconds and the
+ * claim compares it with a millisecond clock, so a row read back within the
+ * same millisecond would not be due yet.
+ */
 async function makeDue(companyId: string): Promise<void> {
   await getTenantConnection(companyId)
     .updateTable("purge_cleanup_items")
@@ -347,6 +352,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
             .insertInto("purge_cleanup_items")
             .values({ connection_id: connectionId, kind: "media", reference })
             .execute();
+          await makeDue(companyId);
         }
 
         const recorded = recordingDeps();
@@ -377,6 +383,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
           .insertInto("purge_cleanup_items")
           .values({ connection_id: connectionId, kind: "media", reference })
           .execute();
+        await makeDue(companyId);
 
         // A first clean look only defers; storage is not touched yet.
         const settling = recordingDeps();
@@ -458,6 +465,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
             reference: ownedReference(companyId, "contended.jpg"),
           })
           .execute();
+        await makeDue(companyId);
 
         // Bring the item to its settle phase so the contended pass is the one
         // that actually reaches storage.
@@ -543,6 +551,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
           .insertInto("purge_cleanup_items")
           .values({ connection_id: connectionId, kind: "media", reference })
           .execute();
+        await makeDue(companyId);
 
         // Pass one: genuinely unreferenced, so it is only deferred.
         const first = recordingDeps();
@@ -638,6 +647,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
             reference: shared,
           })
           .execute();
+        await makeDue(companyId);
 
         const recorded = recordingDeps();
         await drainWithSettle(tenantDb, companyId, { deps: recorded.deps });
@@ -686,6 +696,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
           .insertInto("purge_cleanup_items")
           .values({ connection_id: connectionId, kind: "media", reference })
           .execute();
+        await makeDue(companyId);
 
         // Bring the item to the point where the next pass would delete.
         const warmup = recordingDeps();
@@ -766,6 +777,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
           .insertInto("purge_cleanup_items")
           .values({ connection_id: connectionId, kind: "media", reference })
           .execute();
+        await makeDue(companyId);
 
         // Drive cleanup to a committed intent, but make the object-store call
         // fail so the intent stays on the row.
@@ -896,6 +908,7 @@ describe("permanent purge media cleanup against PostgreSQL", () => {
             },
           ])
           .execute();
+        await makeDue(companyId);
 
         const recorded = recordingDeps();
         expect(
