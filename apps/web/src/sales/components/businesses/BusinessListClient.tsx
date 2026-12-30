@@ -290,39 +290,10 @@ export default function BusinessListClient({
     setIsGeocoding(true);
     setGeocodeFeedback(null);
     try {
-      // Step 1: Try autocomplete first — it finds specific POIs (restaurants, shops)
-      // much better than the geocode/search endpoint which returns area-level results.
-      // Combine name + address as a single free-text query (same as the map pin search).
-      const autoQuery = [name, loc].filter(Boolean).join(", ");
-      const suggestions = await searchAddressAutocomplete(autoQuery, true);
-
-      if (suggestions.length > 0) {
-        // Use the top autocomplete result — same as if user had picked it from dropdown
-        const top = suggestions[0];
-        justSelectedRef.current = true; // prevent dropdown from reopening
-        setFormMapQuery(top.formatted);
-        clearFieldError("mapPin");
-        if (!formAddress.trim()) {
-          setFormAddress(top.formatted);
-          clearFieldError("address");
-        }
-        if (top.area) setFormArea(top.area);
-        if (top.district) {
-          setFormDistrict(top.district);
-          clearFieldError("district");
-        }
-        setFormLat(top.latitude.toFixed(6));
-        setFormLng(top.longitude.toFixed(6));
-        setGeocodeFeedback({
-          text: `Map Pin Locked: (${top.latitude.toFixed(4)}, ${top.longitude.toFixed(4)}) — Ready on Map!`,
-          success: true,
-        });
-        return;
-      }
-
-      // Step 2: Fallback to geocode/search (area-level, less precise for POIs)
-      const res = await geocodeAddressAction(name, loc);
-      if (res.success && res.latitude && res.longitude) {
+      // Only the checked search may place a pin by itself: a suggestion is just the
+      // map's closest guess, so the person has to pick it.
+      const res = loc ? await geocodeAddressAction(name, loc) : null;
+      if (res?.success && res.latitude && res.longitude) {
         setFormLat(res.latitude.toFixed(6));
         setFormLng(res.longitude.toFixed(6));
         clearFieldError("mapPin");
@@ -351,8 +322,16 @@ export default function BusinessListClient({
           success: true,
         });
       } else {
+        const suggestions = await searchAddressAutocomplete(
+          [name, loc].filter(Boolean).join(", "),
+          true,
+        );
+        setAddressSuggestions(suggestions);
+        setShowAddressSuggestions(suggestions.length > 0);
         setGeocodeFeedback({
-          text: res.error || "Could not pinpoint location. Please check the address or search for a landmark.",
+          text: suggestions.length > 0
+            ? "No sure match found. Pick the right place from the list, or set the pin yourself."
+            : res?.error || "Could not pinpoint location. Please check the address or search for a landmark.",
           success: false,
         });
       }
@@ -464,8 +443,6 @@ export default function BusinessListClient({
       longitude: lngNum,
       osmLatitude: latNum,
       osmLongitude: lngNum,
-      googleLatitude: latNum,
-      googleLongitude: lngNum,
     };
 
     startTransition(async () => {

@@ -5,6 +5,7 @@ import {
   getDistrictCoordinates,
   normalizePlaceText,
 } from "@converra/shared";
+import { findKnownAreas, type KnownArea } from "./known-areas.js";
 
 /** One search result from any map provider, reduced to what is needed to judge it. */
 export interface PlaceCandidate {
@@ -38,6 +39,8 @@ export interface ParsedLocation {
   areaNumbers: Map<string, string>;
   numbers: Set<string>;
   postcode: string | null;
+  /** Well-known areas the address names; the place must be in one of them. */
+  knownAreas: KnownArea[];
   text: string;
 }
 
@@ -255,8 +258,9 @@ export function parseLocation(
     }
   });
 
+  const foundDistrict = extractDistrictFromText(text) || district || null;
   return {
-    district: extractDistrictFromText(text) || district || null,
+    district: foundDistrict,
     segments,
     tokens: significantTokens(text),
     areaNumbers,
@@ -266,8 +270,20 @@ export function parseLocation(
       clean(text).match(
         /(?:^|[^\d])([1-9]\d{3})[\s.।]*(?:bangladesh)?[\s.]*$/,
       )?.[1] ?? null,
+    knownAreas: findKnownAreas(text, foundDistrict),
     text,
   };
+}
+
+/** False when the address names a well-known area and the point is outside it. */
+export function isInNamedArea(
+  point: { latitude: number; longitude: number },
+  location: ParsedLocation,
+): boolean {
+  return (
+    location.knownAreas.length === 0 ||
+    location.knownAreas.some((a) => distanceKm(point, a) <= a.km)
+  );
 }
 
 /**
@@ -372,6 +388,7 @@ export function scoreCandidate(
   if (candidate.kind === "region") return null;
   if (location.district && !isInDistrict(candidate, location.district))
     return null;
+  if (!isInNamedArea(candidate, location)) return null;
 
   const locationWords = words(location.text);
   const locationNames = withJoinedWords(location.text);
@@ -475,6 +492,69 @@ export function pickBestCandidate(
     if (ambiguous) return null;
   }
   return best;
+}
+
+/** Places this close together stand around the same spot. */
+const SPOT_KM = 1;
+const SPOT_PLACES = 3;
+
+/**
+ * A well-known circle or bazaar ("GEC Circle, Chattogram") is often on the map only through the
+ * places named after it. One such name proves nothing, but several standing together do.
+ * The part of the address closest to the district is tried first.
+ */
+export function findNamedSpot(
+  candidates: PlaceCandidate[],
+  location: ParsedLocation,
+): { candidate: PlaceCandidate; name: string } | null {
+  const { district } = location;
+  if (!district) return null;
+  const places = [
+    ...new Map(
+      candidates
+        .filter((c) => c.kind !== "region" && isInDistrict(c, district))
+        .filter((c) => isInNamedArea(c, location))
+        .map((c) => [c.placeId ?? `${c.latitude},${c.longitude}`, c]),
+    ).values(),
+  ];
+
+  for (const segment of [...location.segments].reverse()) {
+    const wanted = words(segment).filter((w) => !DISTRICT_WORDS.has(w));
+    if (significantTokens(segment).length === 0) continue;
+    const named = places.filter((c) => {
+      const name = words(c.name);
+      return name.some((_, at) =>
+        wanted.every((w, i) => samePlaceWord(w, name[at + i] ?? "")),
+      );
+    });
+    const [spot] = named
+      .map((candidate) => ({
+        candidate,
+        around: named.filter((o) => distanceKm(candidate, o) <= SPOT_KM).length,
+      }))
+      .sort((a, b) => b.around - a.around);
+    if (spot && spot.around >= SPOT_PLACES) {
+      return { candidate: spot.candidate, name: segment };
+    }
+  }
+  return null;
+}
+
+/** True when two shop names mean the same shop, despite spelling differences. */
+export function sameShopName(a: string, b: string): boolean {
+  // Map names can carry their address after a comma
+  const [x, y] = [a, b].map((name) => name.split(",")[0]);
+  const [wx, wy] = [x, y].map((name) =>
+    words(name).filter((w) => w !== "new" && w !== "the"),
+  );
+  if (wx.join(" ") === wy.join(" ")) return true;
+  // "Quick Bite" is not "Bite N Go", and "Kabab Mahal" is not "Food Mahal"
+  if (!wx[0] || !wy[0] || !samePlaceWord(wx[0], wy[0])) return false;
+  const [short, long] = [significantTokens(x), significantTokens(y)].sort(
+    (s, t) => s.length - t.length,
+  );
+  const shared = short.filter((w) => long.some((l) => samePlaceWord(w, l)));
+  return shared.length > short.length / 2;
 }
 
 export interface BusinessIdentity {

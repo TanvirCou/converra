@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { extractDistrictFromText } from "@converra/shared";
 import { courierLookupPath } from "./courier.service.js";
-import { geocodeGeoapify } from "./geocoding.js";
-import { findMatchingBusiness } from "./place-matching.js";
+import { writtenAddress } from "./business-address.js";
+import { geocodeGeoapify, geocodeGoogleMaps } from "./geocoding.js";
+import { findMatchingBusiness, sameShopName } from "./place-matching.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -61,8 +62,62 @@ describe("finding an address", () => {
 
   test("leaves the pin out when nothing matches", async () => {
     answerWith([suburb("Gulshan", "Dhaka", 23.79, 90.41)]);
-    const found = await geocodeGeoapify("k2", "Shop", "Shyamoli, Dhaka");
+    const found = await geocodeGeoapify("k2", "Shop", "Kalabagan, Dhaka");
     expect(found.success).toBe(false);
+  });
+
+  test("uses the centre of a known area instead of a place outside it", async () => {
+    answerWith([suburb("Gulshan", "Dhaka", 23.79, 90.41)]);
+    const found = await geocodeGeoapify("k6", "Shop", "Shyamoli, Dhaka");
+    expect(found).toMatchObject({ latitude: 23.774, confidence: 0.6 });
+  });
+
+  const shop = (name: string, lat: number) => ({
+    result_type: "amenity",
+    name,
+    state_district: "Sylhet District",
+    formatted: `${name}, Sylhet, Bangladesh`,
+    lat,
+    lon: 91.868,
+  });
+
+  test("several places named after a spot put the pin there", async () => {
+    answerWith([
+      shop("Zindabazar Point", 24.894),
+      shop("Walton Plaza, Zindabazar", 24.895),
+      shop("National Bank, Zindabazar Branch", 24.896),
+    ]);
+    const found = await geocodeGeoapify("k7", "", "Zindabazar, Sylhet");
+    expect(found).toMatchObject({ success: true, confidence: 0.6 });
+  });
+
+  test("one or two places with the name prove nothing", async () => {
+    answerWith([
+      shop("Zindabazar Point", 24.894),
+      shop("Zindabazar Store", 24.95),
+    ]);
+    const found = await geocodeGeoapify("k8", "", "Zindabazar, Sylhet");
+    expect(found.success).toBe(false);
+  });
+
+  test("Google down or refusing says nothing about the address", async () => {
+    globalThis.fetch = (async () =>
+      Response.json({
+        status: "OVER_QUERY_LIMIT",
+      })) as unknown as typeof fetch;
+    const found = await geocodeGoogleMaps("g1", "Shop", "Banani, Dhaka");
+    expect(found).toMatchObject({ success: false, isUnavailable: true });
+  });
+
+  test("Google never answers with a town centre of our own", async () => {
+    globalThis.fetch = (async () =>
+      Response.json({
+        status: "ZERO_RESULTS",
+        results: [],
+      })) as unknown as typeof fetch;
+    const found = await geocodeGoogleMaps("g2", "Shop", "Feni Sadar, Feni");
+    expect(found.success).toBe(false);
+    expect(found.isUnavailable).toBeUndefined();
   });
 
   test("a bare district is placed at its town without a search", async () => {
@@ -103,6 +158,35 @@ describe("matching a sheet row to a saved business", () => {
   });
   test("a shared name in the same area is the same one", () => {
     expect(row("+8801700000002", "Road 11, Banani")).toBe(saved);
+  });
+});
+
+describe("shop names", () => {
+  test("spelling differences are the same shop", () => {
+    expect(sameShopName("Oishi Beauty Parlours", "OISHI BEAUTY PARLOR")).toBe(
+      true,
+    );
+  });
+  test("a shared word is not enough", () => {
+    expect(sameShopName("Kabab Mahal", "Food Mahal")).toBe(false);
+  });
+});
+
+describe("the address the customer gave", () => {
+  const saved = {
+    address: "Another Shop, Road 2, Dhaka",
+    area: "House 4, Road 7, Dhanmondi",
+    district: "Dhaka",
+  };
+  test("an imported business keeps it in the area", () => {
+    expect(
+      writtenAddress({ ...saved, coordinateSource: "import_geocoded" }),
+    ).toBe(saved.area);
+  });
+  test("one edited by hand has it in the address", () => {
+    expect(
+      writtenAddress({ ...saved, coordinateSource: "dual_verified" }),
+    ).toBe(saved.address);
   });
 });
 

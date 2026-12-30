@@ -17,6 +17,7 @@ import {
   type SalesTables,
   text,
 } from "./context.js";
+import { writtenAddress } from "./business-address.js";
 import { courierOf } from "./courier-booking.service.js";
 import {
   balanceOf,
@@ -256,7 +257,7 @@ export async function getOrder(ctx: SalesContext, id: string) {
       category: business.category,
       area: business.area,
       district: business.district,
-      address: business.address,
+      address: writtenAddress(business),
       phoneRaw: business.phoneRaw,
       contactName: business.contactName,
       latitude: num(business.latitude),

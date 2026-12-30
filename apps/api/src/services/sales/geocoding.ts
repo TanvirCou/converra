@@ -6,6 +6,8 @@ import {
 } from "@converra/shared";
 import { createLogger, formatError } from "../../lib/logger.js";
 import {
+  distanceKm,
+  findNamedSpot,
   isDistrictTown,
   type ParsedLocation,
   type PlaceCandidate,
@@ -51,6 +53,8 @@ export interface GeocodeResult {
   confidence?: number;
   provider?: "GEOAPIFY" | "GOOGLE";
   error?: string;
+  /** The provider refused or did not answer, so this says nothing about the address. */
+  isUnavailable?: boolean;
 }
 
 export interface DualGeocodeResult {
@@ -199,6 +203,28 @@ function districtCenter(
   };
 }
 
+/** The centre of the area the address names, when no street or shop was found in it. */
+function namedAreaCenter(location: ParsedLocation): GeocodeResult | null {
+  const [smallest, ...others] = [...location.knownAreas].sort(
+    (a, b) => a.km - b.km,
+  );
+  // Two areas far apart: we do not know which one is meant.
+  if (
+    !smallest ||
+    others.some((o) => distanceKm(smallest, o) > smallest.km + o.km)
+  ) {
+    return null;
+  }
+  return {
+    success: true,
+    latitude: smallest.latitude,
+    longitude: smallest.longitude,
+    formattedAddress: `${smallest.name}, ${smallest.district}, Bangladesh`,
+    confidence: 0.6,
+    provider: "GEOAPIFY",
+  };
+}
+
 function toResult(
   best: ScoredCandidate,
   provider: GeocodeResult["provider"],
@@ -274,6 +300,19 @@ export async function geocodeGeoapify(
   }
 
   if (best) return toResult(best, "GEOAPIFY");
+  const areaCenter = namedAreaCenter(parsed);
+  if (areaCenter) return areaCenter;
+  const spot = findNamedSpot(candidates, parsed);
+  if (spot) {
+    return {
+      success: true,
+      latitude: spot.candidate.latitude,
+      longitude: spot.candidate.longitude,
+      formattedAddress: `${spot.name}, ${parsed.district}, Bangladesh`,
+      confidence: 0.6,
+      provider: "GEOAPIFY",
+    };
+  }
   if (townCenter) return townCenter;
   return {
     success: false,
@@ -357,6 +396,7 @@ export async function checkGoogleKey(
   }
 }
 
+/** Only succeeds with a place Google itself returned, never with a town centre of our own. */
 export async function geocodeGoogleMaps(
   apiKey: string,
   businessName: string,
@@ -368,19 +408,21 @@ export async function geocodeGoogleMaps(
       success: false,
       error: "Google Maps API key is not configured.",
       provider: "GOOGLE",
+      isUnavailable: true,
     };
   }
   const denied = googleDenied.get(apiKey);
   if (denied && denied.until > Date.now()) {
-    return { success: false, error: denied.error, provider: "GOOGLE" };
+    return {
+      success: false,
+      error: denied.error,
+      provider: "GOOGLE",
+      isUnavailable: true,
+    };
   }
 
   const parsed = parseLocation(location, district);
-  const townCenter = isDistrictTown(parsed)
-    ? districtCenter(parsed, "GOOGLE")
-    : null;
   if (parsed.tokens.length === 0 && !parsed.postcode) {
-    if (townCenter) return townCenter;
     return {
       success: false,
       error: "The address does not name an area.",
@@ -397,6 +439,7 @@ export async function geocodeGoogleMaps(
 
   const candidates: PlaceCandidate[] = [];
   let best: ScoredCandidate | null = null;
+  let hasAnswered = false;
   for (const query of queries) {
     try {
       const res = await fetchProvider(
@@ -413,14 +456,26 @@ export async function geocodeGoogleMaps(
           "Google Maps API request was denied. Ensure billing is enabled.";
         logger.warn({ reason: error }, "Google geocoding denied");
         googleDenied.set(apiKey, { until: Date.now() + 10 * 60 * 1000, error });
-        return { success: false, error, provider: "GOOGLE" };
+        return {
+          success: false,
+          error,
+          provider: "GOOGLE",
+          isUnavailable: true,
+        };
       }
-      if (data.status === "OVER_QUERY_LIMIT") {
+      if (
+        data.status === "OVER_QUERY_LIMIT" ||
+        data.status === "OVER_DAILY_LIMIT"
+      ) {
         return {
           success: false,
           error: "Google Maps quota or rate limit exceeded.",
           provider: "GOOGLE",
+          isUnavailable: true,
         };
+      }
+      if (data.status === "OK" || data.status === "ZERO_RESULTS") {
+        hasAnswered = true;
       }
       for (const result of data.results || []) {
         const candidate = fromGoogle(result);
@@ -434,7 +489,14 @@ export async function geocodeGoogleMaps(
   }
 
   if (best) return toResult(best, "GOOGLE");
-  if (townCenter) return townCenter;
+  if (!hasAnswered) {
+    return {
+      success: false,
+      error: "Google Maps did not respond.",
+      provider: "GOOGLE",
+      isUnavailable: true,
+    };
+  }
   return {
     success: false,
     error: "No matching location found in Google Maps.",

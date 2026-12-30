@@ -18,6 +18,7 @@ import {
   type SalesTables,
   text,
 } from "./context.js";
+import { writtenAddress } from "./business-address.js";
 import { balanceOf, insertPayment, paidTotals } from "./payments.service.js";
 import { listStages } from "./stages.service.js";
 
@@ -81,6 +82,9 @@ async function readStops(
       "b.name",
       "b.phoneRaw",
       "b.address",
+      "b.area",
+      "b.district",
+      "b.coordinateSource",
       "b.latitude",
       "b.longitude",
       "b.customLatitude",
@@ -128,11 +132,12 @@ async function readStops(
     .execute();
   const byOrder = Map.groupBy(items, (item) => item.orderId);
   const stops = orders.map((order) => {
-    const address = order.deliveryAddress ?? order.address;
+    const ownAddress = writtenAddress(order);
+    const address = order.deliveryAddress ?? ownAddress;
     const latitude = num(order.customLatitude) ?? num(order.latitude);
     const longitude = num(order.customLongitude) ?? num(order.longitude);
     // The pin is the customer's own place, not where a one-off order goes.
-    const isOwnPlace = address === order.address;
+    const isOwnPlace = address === ownAddress;
     return {
       id: order.id,
       orderNumber: order.externalOrderId ?? order.id.slice(0, 8),

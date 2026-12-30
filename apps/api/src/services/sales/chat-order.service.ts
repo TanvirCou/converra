@@ -20,6 +20,7 @@ import {
   type SalesTables,
   text,
 } from "./context.js";
+import { writtenAddress } from "./business-address.js";
 import {
   announceDraft,
   approveDraft,
@@ -360,7 +361,17 @@ export async function createChatOrder(
 async function readCustomer(db: SalesDb, businessId: string) {
   const business = await db
     .selectFrom("salesBusinesses")
-    .select(["id", "name", "isActive", "contactId", "address", "phoneRaw"])
+    .select([
+      "id",
+      "name",
+      "isActive",
+      "contactId",
+      "address",
+      "area",
+      "district",
+      "coordinateSource",
+      "phoneRaw",
+    ])
     .where("id", "=", businessId)
     .executeTakeFirst();
   if (!business) throw new SalesError("Customer not found.", 404);
@@ -370,20 +381,30 @@ async function readCustomer(db: SalesDb, businessId: string) {
       409,
     );
   }
-  return business;
+  return { ...business, address: writtenAddress(business) };
 }
 
-function findByPhone(trx: SalesDb, phone: string | null) {
+async function findByPhone(trx: SalesDb, phone: string | null) {
   const normalized = normalizePhone(phone);
   if (normalized.length < 10) return undefined;
-  return trx
+  const business = await trx
     .selectFrom("salesBusinesses")
-    .select(["id", "isActive", "contactId", "address", "phoneRaw"])
+    .select([
+      "id",
+      "isActive",
+      "contactId",
+      "address",
+      "area",
+      "district",
+      "coordinateSource",
+      "phoneRaw",
+    ])
     .where("phoneNormalized", "=", normalized)
     .orderBy("isActive", "desc")
     .orderBy("createdAt")
     .limit(1)
     .executeTakeFirst();
+  return business && { ...business, address: writtenAddress(business) };
 }
 
 async function describe(

@@ -99,10 +99,7 @@ export default function OrderDetailClient({
   const [feedback, setFeedback] = useState<{ text: string; type: "success" | "error" } | null>(null);
 
   // Address logic matching dedicated business page
-  const businessAddressText =
-    order.business.area && order.business.area.length > 15
-      ? order.business.area
-      : order.business.address || order.business.area || "Not Specified";
+  const businessAddressText = order.business.address || "Not Specified";
 
   // An order taken in a chat carries its own address.
   const physicalAddressText =

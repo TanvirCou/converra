@@ -311,7 +311,7 @@ export function ConnectionAiSettingsModal({
                         Q{index + 1}
                       </span>
                       <span className="text-xs font-semibold text-slate-900 dark:text-dark-text-primary">
-                        Customer Question (কাস্টমার যেভাবে প্রশ্ন করে)
+                        Customer question, as they would ask it
                       </span>
                     </div>
 
@@ -331,22 +331,21 @@ export function ConnectionAiSettingsModal({
                     onChange={(e) =>
                       handleUpdateFaq(faq.id, "question", e.target.value)
                     }
-                    placeholder='যেমন: "apnader service charge koto?" বা "আপনাদের সাথে যোগাযোগ করার উপায় কী?"'
+                    placeholder='e.g. "apnader service charge koto?" or "আপনাদের সাথে যোগাযোগ করার উপায় কী?"'
                     className="h-10 text-xs font-medium rounded-xl border-[#d5eae5] dark:border-dark-border bg-[#f8faf8] dark:bg-dark-elevated text-slate-900 dark:text-dark-text-primary focus:bg-white focus:border-brand-600"
                   />
 
                   {/* Answer Field */}
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-700 dark:text-dark-text-secondary">
-                      Sales Team Answer & Style (আমাদের সেলস টিমের উত্তর ও কথা বলার
-                      ধরন)
+                      Your answer, in the way your sales team talks
                     </Label>
                     <Textarea
                       value={faq.answer}
                       onChange={(e) =>
                         handleUpdateFaq(faq.id, "answer", e.target.value)
                       }
-                      placeholder='যেমন: "Ji bhaiya, amader basic package start hoy... Apnar kon service ti dorkar bolle ami shob details bole dicchi!"'
+                      placeholder='e.g. "Ji bhaiya, amader basic package start hoy... Apnar kon service ti dorkar bolle ami shob details bole dicchi!"'
                       rows={2}
                       className="text-xs rounded-xl border-[#d5eae5] dark:border-dark-border bg-[#f8faf8] dark:bg-dark-elevated text-slate-900 dark:text-dark-text-primary focus:bg-white focus:border-brand-600 leading-relaxed"
                     />

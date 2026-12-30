@@ -20,6 +20,7 @@ import {
   type SalesTables,
   text,
 } from "./context.js";
+import { writtenAddress } from "./business-address.js";
 import { balanceOf, paidTotals, refuseIfPaid } from "./payments.service.js";
 import {
   fetchProvider,
@@ -117,7 +118,7 @@ export async function getBusinesses(
     contactName: b.contactName,
     phoneRaw: b.phoneRaw,
     phoneNormalized: b.phoneNormalized,
-    address: b.address,
+    address: writtenAddress(b),
     latitude: num(b.latitude),
     longitude: num(b.longitude),
     coordinateSource: b.coordinateSource,
@@ -170,6 +171,7 @@ export async function getBusiness(ctx: SalesContext, id: string) {
 
   return {
     ...business,
+    address: writtenAddress(business),
     latitude: num(business.latitude),
     longitude: num(business.longitude),
     osmLatitude: num(business.osmLatitude),
@@ -430,7 +432,8 @@ export async function resolveBusinessForm(
   const area = text(data.area);
   let main = pair(data.latitude, data.longitude);
   let osm = pair(data.osmLatitude, data.osmLongitude) ?? main;
-  let google = pair(data.googleLatitude, data.googleLongitude) ?? main;
+  // Only a place Google found itself; without one the Google map shows the main pin.
+  let google = pair(data.googleLatitude, data.googleLongitude);
   let osmPlaceId = data.osmPlaceId;
   let googlePlaceId = data.googlePlaceId;
 
@@ -445,7 +448,7 @@ export async function resolveBusinessForm(
     main = pair(dual.primaryLatitude, dual.primaryLongitude);
     if (main) {
       osm = pair(dual.osm?.latitude, dual.osm?.longitude) ?? main;
-      google = pair(dual.google?.latitude, dual.google?.longitude) ?? main;
+      google = pair(dual.google?.latitude, dual.google?.longitude) ?? google;
       osmPlaceId = osmPlaceId || dual.osm?.placeId;
       googlePlaceId = googlePlaceId || dual.google?.placeId;
       address = address || (dual.primaryFormattedAddress ?? null);
@@ -488,7 +491,7 @@ export async function resolveBusinessForm(
       ...(google && {
         googleLatitude: google[0],
         googleLongitude: google[1],
-        googleFormattedAddress: text(data.googleFormattedAddress) ?? address,
+        googleFormattedAddress: text(data.googleFormattedAddress),
       }),
       ...(osmPlaceId && { osmPlaceId }),
       ...(googlePlaceId && { googlePlaceId }),
@@ -504,6 +507,13 @@ const known = <T extends object>(values: T) =>
   Object.fromEntries(
     Object.entries(values).filter(([, value]) => value !== null),
   ) as Partial<{ [K in keyof T]: NonNullable<T[K]> }>;
+
+const NO_GOOGLE_PIN = {
+  googleLatitude: null,
+  googleLongitude: null,
+  googlePlaceId: null,
+  googleFormattedAddress: null,
+};
 
 const restoredMessage = (name: string) =>
   `‘${name}’ was previously archived. It has been restored with its order history.`;
@@ -528,7 +538,12 @@ export async function createBusiness(ctx: SalesContext, data: BusinessInput) {
       const { name: _name, ...changes } = known({ ...details, ...location });
       await trx
         .updateTable("salesBusinesses")
-        .set({ ...changes, isActive: true, updatedAt: new Date() })
+        .set({
+          ...(location.latitude !== undefined && NO_GOOGLE_PIN),
+          ...changes,
+          isActive: true,
+          updatedAt: new Date(),
+        })
         .where("id", "=", existing.id)
         .execute();
       return {
@@ -553,10 +568,40 @@ export async function updateBusiness(
   data: BusinessInput,
 ) {
   const { details, location } = await resolveBusinessForm(ctx, data);
+  const existing = await ctx.db
+    .selectFrom("salesBusinesses")
+    .select([
+      "address",
+      "area",
+      "district",
+      "coordinateSource",
+      "latitude",
+      "longitude",
+    ])
+    .where("id", "=", id)
+    .executeTakeFirst();
+  if (!existing) throw new SalesError("Business not found.", 404);
+  const differs = (saved: unknown, next?: number) =>
+    next !== undefined &&
+    (saved === null || Math.abs(Number(saved) - next) > 0.000001);
+  const addressChanged =
+    (writtenAddress(existing) ?? "") !== (details.address ?? "");
+  const moved =
+    addressChanged ||
+    differs(existing.latitude, location.latitude) ||
+    differs(existing.longitude, location.longitude);
   return updated(
     await ctx.db
       .updateTable("salesBusinesses")
-      .set({ ...details, ...location, updatedAt: new Date() })
+      .set({
+        ...details,
+        // The old Google pin stays only while the address and location are the same.
+        ...(moved && NO_GOOGLE_PIN),
+        // Without a new pin, a changed address still counts over the imported one.
+        ...(addressChanged && { coordinateSource: null }),
+        ...location,
+        updatedAt: new Date(),
+      })
       .where("id", "=", id)
       .executeTakeFirst(),
   );

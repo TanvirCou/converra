@@ -11,6 +11,7 @@ import {
   findBusinessMatch,
   restoredMessage,
 } from "./businesses.service.js";
+import { writtenAddress } from "./business-address.js";
 import {
   num,
   reserveQuota,
@@ -20,6 +21,7 @@ import {
 } from "./context.js";
 import { fetchProvider, type ProviderJson } from "./geocoding.js";
 import { getGeocodingKeys } from "./map-settings.service.js";
+import { distanceKm, sameShopName } from "./place-matching.js";
 import { listStages, stageOf } from "./stages.service.js";
 
 export async function getMapBusinesses(
@@ -72,7 +74,7 @@ export async function getMapBusinesses(
       category: b.category,
       area: b.area,
       district: b.district,
-      address: b.address,
+      address: writtenAddress(b),
       phoneRaw: b.phoneRaw,
       latitude: pin?.[0] ?? null,
       longitude: pin?.[1] ?? null,
@@ -118,6 +120,9 @@ async function readClients(ctx: SalesContext) {
       "b.isActive",
       "b.category",
       "b.address",
+      "b.area",
+      "b.district",
+      "b.coordinateSource",
       eb
         .selectFrom("salesOrders as o")
         .select((s) => s.fn.countAll<string>().as("count"))
@@ -133,28 +138,36 @@ async function readClients(ctx: SalesContext) {
     .execute();
   return rows.map((row) => ({
     ...row,
-    key: row.name.toLowerCase(),
+    address: writtenAddress(row),
     latitude: num(row.latitude),
     longitude: num(row.longitude),
   }));
 }
 type Client = Awaited<ReturnType<typeof readClients>>[number];
 
-/** Same name, or within about 40 metres. */
+// Client pins can be off by a few streets, so allow more distance for identical names.
+const SAME_NAME_KM = 3;
+const SIMILAR_NAME_KM = 0.3;
 const matchClient = (
   clients: Client[],
   name: string,
   lat: number,
   lon: number,
 ) =>
-  clients.find((c) => c.key === name.toLowerCase()) ??
-  clients.find(
-    (c) =>
-      c.latitude !== null &&
-      c.longitude !== null &&
-      Math.abs(c.latitude - lat) < 0.0004 &&
-      Math.abs(c.longitude - lon) < 0.0004,
-  );
+  // Being close is not enough, as shops share buildings, and a name alone is not
+  // enough either, as chains have many branches.
+  clients.find((c) => {
+    const hasExactName = c.name.trim().toLowerCase() === name.toLowerCase();
+    if (c.latitude === null || c.longitude === null) return hasExactName;
+    const km = distanceKm(
+      { latitude: lat, longitude: lon },
+      { latitude: c.latitude, longitude: c.longitude },
+    );
+    return (
+      km < (hasExactName ? SAME_NAME_KM : SIMILAR_NAME_KM) &&
+      sameShopName(c.name, name)
+    );
+  });
 
 function categoryLabel(raw: string): string {
   if (/hotel|accommodation|guest_house/.test(raw)) return "Hotel";
@@ -219,12 +232,14 @@ export async function fetchLiveRestaurantProspects(
   try {
     const [{ data }, clients] = await Promise.all([
       fetchProvider(
-        `https://api.geoapify.com/v2/places?categories=${PROSPECT_CATEGORIES.join(",")}&filter=circle:${circle},${params.radiusMeters ?? 3000}&bias=proximity:${circle}&limit=150&apiKey=${encodeURIComponent(geoapify)}`,
+        `https://api.geoapify.com/v2/places?categories=${PROSPECT_CATEGORIES.join(",")}&conditions=named&filter=circle:${circle},${params.radiusMeters ?? 3000}&bias=proximity:${circle}&limit=150&apiKey=${encodeURIComponent(geoapify)}`,
       ),
       readClients(ctx),
     ]);
     const features: ProviderJson[] = data?.features ?? [];
-    const prospects = features.map((feature) => {
+    // Places without a name cannot be told apart or contacted.
+    const named = features.filter((f) => f.properties.name?.trim());
+    const prospects = named.map((feature) => {
       const p = feature.properties;
       const categories: string[] = p.categories ?? [];
       const category = categoryLabel(
@@ -232,15 +247,10 @@ export async function fetchLiveRestaurantProspects(
           /^(catering|accommodation)\.|^service\.beauty/.test(c),
         ) ?? "",
       );
-      const fallbackName = p.street
-        ? `${category} on ${p.street}`
-        : p.suburb
-          ? `${category} (${p.suburb})`
-          : `${category} Lead`;
       return toProspect(
         {
           id: p.place_id,
-          name: p.name?.trim() || fallbackName,
+          name: p.name.trim(),
           category,
           address: p.formatted || p.street || "Bangladesh",
         },
@@ -301,8 +311,6 @@ export async function convertProspectToClient(
     longitude: prospect.longitude,
     osmLatitude: prospect.latitude,
     osmLongitude: prospect.longitude,
-    googleLatitude: prospect.latitude,
-    googleLongitude: prospect.longitude,
   };
   return ctx.db.transaction().execute(async (trx) => {
     const existing = await findBusinessMatch(trx, {

@@ -8,6 +8,7 @@ import type {
   MapSettingsInput,
 } from "@converra/shared";
 import { env } from "../../lib/env.js";
+import { writtenAddress } from "./business-address.js";
 import type { SalesContext, SalesDb } from "./context.js";
 import {
   fetchProvider,
@@ -159,11 +160,7 @@ const missingGooglePins = (db: SalesDb) =>
     .where("isActive", "=", true)
     .where("googleLatitude", "is", null)
     .where((eb) =>
-      eb.or([
-        eb("address", "is not", null),
-        eb("area", "is not", null),
-        eb("osmLatitude", "is not", null),
-      ]),
+      eb.or([eb("address", "is not", null), eb("area", "is not", null)]),
     );
 
 async function countMissingGooglePins(db: SalesDb): Promise<number> {
@@ -195,55 +192,51 @@ export async function syncGoogleMapsPinsChunk(
     };
   }
   const candidates = await missingGooglePins(ctx.db)
-    .select([
-      "id",
-      "name",
-      "address",
-      "area",
-      "district",
-      "osmLatitude",
-      "osmLongitude",
-    ])
+    .select(["id", "name", "address", "area", "district", "coordinateSource"])
     .$if(Boolean(cursor), (qb) => qb.where("id", ">", cursor as string))
     .orderBy("id")
     .limit(batchSize)
     .execute();
 
+  let processedCount = 0;
   let successCount = 0;
+  let lastId = cursor ?? null;
+  let error: string | undefined;
   for (const business of candidates) {
-    const location = [business.address, business.area, business.district]
-      .filter(Boolean)
-      .join(", ");
-    const found = await geocodeGoogleMaps(keys.google, business.name, location);
-    const pin = found.success
-      ? {
+    const found = await geocodeGoogleMaps(
+      keys.google,
+      business.name,
+      writtenAddress(business) ?? "",
+      business.district,
+    );
+    if (found.isUnavailable) {
+      error = found.error;
+      break;
+    }
+    if (found.success) {
+      await ctx.db
+        .updateTable("salesBusinesses")
+        .set({
           googleLatitude: found.latitude,
           googleLongitude: found.longitude,
           googlePlaceId: found.placeId ?? null,
           googleFormattedAddress: found.formattedAddress ?? null,
-        }
-      : business.osmLatitude && business.osmLongitude
-        ? {
-            googleLatitude: business.osmLatitude,
-            googleLongitude: business.osmLongitude,
-            googleFormattedAddress: business.address || location,
-          }
-        : null;
-    if (!pin) continue;
-    await ctx.db
-      .updateTable("salesBusinesses")
-      .set(pin)
-      .where("id", "=", business.id)
-      .execute();
-    successCount++;
+        })
+        .where("id", "=", business.id)
+        .execute();
+      successCount++;
+    }
+    processedCount++;
+    lastId = business.id;
   }
 
   return {
-    success: true,
-    processedCount: candidates.length,
+    success: !error,
+    processedCount,
     successCount,
     remainingCount: await countMissingGooglePins(ctx.db),
-    completed: candidates.length < batchSize,
-    cursor: candidates.at(-1)?.id ?? null,
+    completed: !error && candidates.length < batchSize,
+    cursor: lastId,
+    error,
   };
 }

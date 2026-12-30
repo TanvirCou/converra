@@ -118,14 +118,10 @@ export default function BusinessDetailClient({
 
   const hasCoordinates = business.latitude != null && business.longitude != null;
 
-  // Address logic:
-  // If 'area' contains long text (e.g. from Excel imports), that's the physical location
-  // 'address' is either the user-specified street address or the map-verified address
-  const physicalAddressText = business.area && business.area.length > 15
-    ? business.area
-    : business.address || business.area || "Not Specified";
-
+  const physicalAddressText = business.address || "Not Specified";
   const mapPinAddressText = business.address || business.district || "Not specified";
+  // Without a pin of its own, the Google map shows the main pin
+  const usesMainPin = business.googleLatitude == null && hasCoordinates;
 
   return (
     <div className="space-y-6">
@@ -378,22 +374,29 @@ export default function BusinessDetailClient({
                     <CheckCircle2 className="w-3 h-3" />
                     Verified Pin
                   </span>
+                ) : usesMainPin ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
+                    <MapPin className="w-3 h-3" />
+                    Same as Open Street Map
+                  </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
                     <AlertCircle className="w-3 h-3" />
-                    Pending Sync
+                    No Pin
                   </span>
                 )}
               </div>
 
               <div>
                 <div className="text-slate-800 dark:text-slate-200 font-medium">
-                  {business.googleFormattedAddress || business.address || "Google address not mapped yet"}
+                  {business.googleFormattedAddress || mapPinAddressText}
                 </div>
                 <div className="font-mono text-xs text-brand-700 dark:text-brand-400 mt-1">
                   {business.googleLatitude != null && business.googleLongitude != null
                     ? `[${business.googleLatitude.toFixed(6)}, ${business.googleLongitude.toFixed(6)}]`
-                    : "No Google coordinates"}
+                    : usesMainPin
+                      ? `[${business.latitude?.toFixed(6)}, ${business.longitude?.toFixed(6)}]`
+                      : "No Google coordinates"}
                 </div>
                 {business.googlePlaceId && (
                   <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5" title={business.googlePlaceId}>

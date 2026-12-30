@@ -279,9 +279,9 @@ function StepRow({
         {...listeners}
         aria-label={`Move ${name || "step"}`}
         className={cn(
-          "flex h-10 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800",
+          "flex h-10 w-8 shrink-0 cursor-move touch-none items-center justify-center rounded-md hover:bg-slate-100 dark:hover:bg-slate-800",
           muted,
-          isDragging && "cursor-grabbing",
+          isDragging && "cursor-move",
         )}
       >
         <GripVertical className="size-4" />

@@ -263,7 +263,7 @@ export function OrderBoard({
               <div
                 className={cn(
                   TICKET,
-                  "rotate-2 cursor-grabbing shadow-xl motion-reduce:rotate-0",
+                  "rotate-2 cursor-move shadow-xl motion-reduce:rotate-0",
                 )}
               >
                 <TicketDetails order={dragged} now={now} />
@@ -432,7 +432,7 @@ function Ticket({
       {...listeners}
       className={cn(
         TICKET,
-        canMove && "cursor-grab select-none [-webkit-touch-callout:none]",
+        canMove && "cursor-move select-none [-webkit-touch-callout:none]",
         isDragging && "opacity-40",
       )}
     >

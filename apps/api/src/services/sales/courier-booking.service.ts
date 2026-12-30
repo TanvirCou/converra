@@ -13,6 +13,7 @@ import {
   type SalesTables,
   text,
 } from "./context.js";
+import { writtenAddress } from "./business-address.js";
 import { readConfig, readCredentials, steadfast } from "./courier.service.js";
 import { balanceOf, paidTotals } from "./payments.service.js";
 import { listStages, stageOf } from "./stages.service.js";
@@ -148,7 +149,14 @@ async function claim(
 
   const customer = await trx
     .selectFrom("salesBusinesses")
-    .select(["name", "phoneRaw", "address"])
+    .select([
+      "name",
+      "phoneRaw",
+      "address",
+      "area",
+      "district",
+      "coordinateSource",
+    ])
     .where("id", "=", order.businessId)
     .executeTakeFirstOrThrow();
   const phone = normalizePhone(
@@ -164,7 +172,7 @@ async function claim(
   const address =
     text(input.address) ??
     text(order.deliveryAddress) ??
-    text(customer.address);
+    text(writtenAddress(customer));
   if (!address) {
     throw new SalesError("Enter the address the courier should go to.");
   }

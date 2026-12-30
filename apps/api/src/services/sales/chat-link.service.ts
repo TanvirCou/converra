@@ -2,6 +2,7 @@ import type { ContactSalesSummary } from "@converra/shared";
 import { sql } from "kysely";
 import { createBusiness } from "./businesses.service.js";
 import { num, type SalesContext, type SalesDb, SalesError } from "./context.js";
+import { writtenAddress } from "./business-address.js";
 import { balanceOf, paidTotals } from "./payments.service.js";
 import { listStages, stageOf } from "./stages.service.js";
 
@@ -26,12 +27,12 @@ export async function readContact(ctx: SalesContext, contactId: string) {
 }
 
 /** The business linked to a contact, or an unlinked one with its phone. */
-export function findContactBusiness(
+export async function findContactBusiness(
   db: SalesDb,
   contact: { id: string; phoneNumber: string | null },
 ) {
   const phone = lastTen(contact.phoneNumber);
-  return db
+  const business = await db
     .selectFrom("salesBusinesses")
     .select([
       "id",
@@ -39,6 +40,7 @@ export function findContactBusiness(
       "area",
       "district",
       "address",
+      "coordinateSource",
       "phoneRaw",
       "isActive",
       "contactId",
@@ -60,6 +62,7 @@ export function findContactBusiness(
     .orderBy("isActive", "desc")
     .limit(1)
     .executeTakeFirst();
+  return business && { ...business, address: writtenAddress(business) };
 }
 
 export async function getContactSales(
