@@ -207,12 +207,14 @@ function Footer() {
   ].filter((entry): entry is [string, string] => Boolean(entry[1]));
   const link =
     "rounded hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600";
+  // Rows tall enough for a thumb on phones.
+  const columnLink = `inline-flex min-h-10 items-center sm:min-h-0 ${link}`;
   return (
-    <footer className="relative mt-28 border-t border-brand-700/10 dark:border-white/10">
+    <footer className="relative mt-20 border-t border-brand-700/10 sm:mt-28 dark:border-white/10">
       <div
-        className={`${container} grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr]`}
+        className={`${container} grid grid-cols-3 gap-x-4 gap-y-8 py-10 sm:gap-10 sm:py-14 lg:grid-cols-[2fr_1fr_1fr_1fr]`}
       >
-        <div>
+        <div className="col-span-3 border-b border-brand-700/10 pb-8 lg:col-span-1 lg:border-0 lg:pb-0 dark:border-white/10">
           <BrandLogo className="text-3xl" />
           <p className={`mt-4 max-w-xs ${muted}`}>
             Customer chats, field sales and orders in one workspace.
@@ -236,14 +238,15 @@ function Footer() {
               <p className="whitespace-pre-line">{site.address}</p>
             )}
           </address>
+          <StartLink className={`${primaryButton} mt-6 w-full sm:hidden`} />
         </div>
         {columns.map(([title, links]) => (
           <nav key={title} aria-label={title}>
             <p className="font-semibold">{title}</p>
-            <ul className={`mt-3 space-y-2 ${muted}`}>
+            <ul className={`mt-1 sm:mt-3 sm:space-y-2 ${muted}`}>
               {links.map(([to, label]) => (
                 <li key={to}>
-                  <Link to={to} className={link}>
+                  <Link to={to} className={columnLink}>
                     {label}
                   </Link>
                 </li>
@@ -255,7 +258,7 @@ function Footer() {
                       href={href}
                       target="_blank"
                       rel="noreferrer"
-                      className={link}
+                      className={columnLink}
                     >
                       {label}
                     </a>
@@ -265,9 +268,13 @@ function Footer() {
           </nav>
         ))}
       </div>
-      <p className={`${container} pb-10 ${muted}`}>
-        © {new Date().getFullYear()} {site?.companyName ?? "Converra"}
-      </p>
+      <div className={container}>
+        <p
+          className={`border-t border-brand-700/10 py-6 text-center text-sm sm:border-0 sm:pt-0 sm:pb-10 sm:text-left sm:text-[1.0625rem] dark:border-white/10 ${muted}`}
+        >
+          © {new Date().getFullYear()} {site?.companyName ?? "Converra"}
+        </p>
+      </div>
     </footer>
   );
 }
